@@ -1,0 +1,19 @@
+server:
+  host: "127.0.0.1"
+  port: 5000
+
+recognition:
+  window_size: 30
+  confidence_threshold: 0.80
+  stability_windows: 5
+  cooldown_seconds: 1.0
+  min_hand_detection_confidence: 0.5
+  min_tracking_confidence: 0.5
+  max_missing_hand_ratio: 0.30
+
+paths:
+  hand_landmarker_task: "models/hand_landmarker.task"
+  active_bundle_dir: "models/bundles/v0.1.0"
+  database: "data/signbridge.db"
+  quarantine_dir: "data/quarantine"
+  manifest_csv: "data/manifest.csv"

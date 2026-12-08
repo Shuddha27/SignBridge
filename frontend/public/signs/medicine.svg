@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300" fill="none">
+  <rect width="400" height="300" fill="#FAF7F0"/>
+  <!-- Minimalist chest/head silhouette -->
+  <circle cx="200" cy="72" r="28" fill="#EAE4D7" stroke="#374151" stroke-width="2.5"/>
+  <path d="M122 280 C122 200, 148 145, 200 145 C252 145, 278 200, 278 280" fill="#EFEBE2" stroke="#374151" stroke-width="2.5"/>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#0D9488"/>
+    </marker>
+  </defs>
+  
+    <!-- Open left palm + middle finger circling center -->
+    <ellipse cx="185" cy="215" rx="34" ry="12" fill="#FDE68A" stroke="#374151" stroke-width="2.5"/>
+    <path d="M235 185 L190 212" stroke="#374151" stroke-width="11" stroke-linecap="round"/>
+    <path d="M172 195 A 18 14 0 1 1 200 198" stroke="#0D9488" stroke-width="3.2" stroke-linecap="round" marker-end="url(#arrow)"/>
+  
+</svg>

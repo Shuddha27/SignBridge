@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300" fill="none">
+  <rect width="400" height="300" fill="#FAF7F0"/>
+  <!-- Minimalist chest/head silhouette -->
+  <circle cx="200" cy="72" r="28" fill="#EAE4D7" stroke="#374151" stroke-width="2.5"/>
+  <path d="M122 280 C122 200, 148 145, 200 145 C252 145, 278 200, 278 280" fill="#EFEBE2" stroke="#374151" stroke-width="2.5"/>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#0D9488"/>
+    </marker>
+  </defs>
+  
+    <!-- One hand on forehead, one on stomach -->
+    <path d="M150 135 L194 74" stroke="#374151" stroke-width="11" stroke-linecap="round"/>
+    <circle cx="196" cy="72" r="6" fill="#0D9488"/>
+    <path d="M250 230 L204 230" stroke="#374151" stroke-width="12" stroke-linecap="round"/>
+    <circle cx="200" cy="230" r="7" fill="#0D9488"/>
+  
+</svg>
