@@ -2,17 +2,39 @@
 
 **“Hands speak. Everyone understands.”**
 
-SignBridge lets a Deaf signer communicate 25 essential ISL words at an Indian hospital desk, bank counter, college office, or government service counter — with a Confirm-mode safety net so the app never speaks an unconfirmed word — and lets hearing people learn those signs by doing, with instant feedback.
-
-> **Logo Notice:** `frontend/public/logo.png` is not present in the repository. SignBridge currently renders the clean Inter 700 indigo text wordmark (`SignBridge`) as a temporary stand-in. Place your `logo.png` at `frontend/public/logo.png` to display it in the sidebar (32px) and Home screen (96px).
+SignBridge lets a Deaf signer communicate essential ISL words at an Indian hospital desk, bank counter, college office, or government service counter — with a Confirm-mode safety net so the app never speaks an unconfirmed word — and lets hearing people learn those signs by doing, with instant feedback.
 
 ---
 
 ## Three Modes
 
-1. **Translate (`sign → text → speech`)**: Live webcam → MediaPipe Hand Landmarker (Tasks API, `IMAGE` mode) → wrist-normalised `(30, 126)` sliding window → scikit-learn classifier + `Idle` rejection + stability filter (`confidence ≥ 0.80`, `K = 5` windows) → Confirm-mode sentence builder → offline `pyttsx3` speech + hearing partner large-text reply & conversation log.
+1. **Translate (`sign → text → speech`)**: Live webcam → MediaPipe Hand Landmarker (Tasks API, `VIDEO` mode with `IMAGE` fallback) → wrist-normalised `(30, 126)` sliding window → scikit-learn classifier + `Idle` rejection + stability filter (`confidence ≥ 0.80`, `K = 5` windows) → Confirm-mode sentence builder → offline `pyttsx3` speech + hearing partner large-text reply & conversation log.
 2. **Speech-to-Sign (`speech → sign`)**: Browser Web Speech API microphone or offline typed input (English / Hindi) → sequential ISL sign GIF strip with playback speed (`0.5×`, `1×`, `1.5×`) and letter-by-letter fingerspelling fallback for unknown words.
-3. **Learn**: Interactive 25-sign curriculum (12 Phase 1 signs first, unlocking the remaining 13) with 4 steps per lesson: **Watch → Practise (live 0–100% score ring & per-part feedback) → Quiz (video MCQ + live camera) → Mastered** (+10/+20 XP, streak, daily goal) plus **Record Mode** for consent-gated `(30, 126)` landmark collection.
+3. **Learn**: Interactive 25-sign curriculum with **Trained** / **Not trained yet** badges. Every sign has **Watch** (demo + step breakdown + speed + mirror), **Practise** (live 0–100% score ring & per-part feedback, enabled for trained signs), **Quiz**, and **Mastered** (+10/+20 XP, streak, daily goal), plus **Record Mode** for consent-gated `(30, 126)` landmark collection.
+
+---
+
+## Current Model (`v0.2.0` — Real INCLUDE Data)
+- **Model:** `random_forest` (`include_velocity=False`, 118 real windows)
+- **Signer/Recording-Independent Overall Accuracy:** **96.67%** (`Idle`: 100.00%, `hello`: 85.71%, `thank_you`: 100.00% — see [training_log.md](backend/data/training_log.md))
+- **Trained Signs (2/25):** `hello`, `thank_you`
+- **Not Trained Yet (23/25):** `goodbye`, `please`, `sorry`, `yes`, `no`, `help`, `emergency`, `i`, `you`, `need`, `where`, `what`, `water`, `food`, `medicine`, `washroom`, `home`, `doctor`, `hospital`, `pain`, `sick`, `friend`, `family`
+
+## INCLUDE Dataset Coverage (Verified Against Zenodo `4010759`)
+
+| SignBridge ID | Sign | INCLUDE Folder | Category | Clips in INCLUDE | Status |
+| :--- | :--- | :--- | :--- | :---: | :--- |
+| `hello` | Hello | `48. Hello` | Greetings | 21 | Covered |
+| `thank_you` | Thank You | `55. Thank you` | Greetings | 21 | Covered |
+| `i` | I | `40. I` | Pronouns | 21 | Covered |
+| `you` | You | `41. you` | Pronouns | 21 | Covered |
+| `medicine` | Medicine | `3. Medicine` | Society | 14 | Covered |
+| `doctor` | Doctor | `87. Doctor` | Jobs | 14 | Covered |
+| `hospital` | Hospital | `30. Hospital` | Places | 20 | Covered |
+| `sick` | Sick | `98. sick` | Adjectives | 21 | Covered |
+| `friend` | Friend | `81. Friend` | People | 20 | Covered |
+| `family` | Family | `68. Family` | People | 17 | Covered |
+| `goodbye`, `please`, `sorry`, `yes`, `no`, `help`, `emergency`, `need`, `where`, `what`, `water`, `food`, `washroom`, `home`, `pain` | *(15 signs)* | — | — | 0 | Not in INCLUDE (shown as **Not trained yet** until recorded in Record Mode) |
 
 ---
 
@@ -37,27 +59,20 @@ chmod +x setup.sh run.sh
 
 Then open **http://127.0.0.1:5174/** (FastAPI backend runs on `http://127.0.0.1:8000`).
 
-### Optional Single-Container Docker Run
-```bash
-docker build -t signbridge .
-docker run -p 8000:8000 signbridge
-```
-
 ---
 
-## Retraining on INCLUDE & Self-Collected Data
+## Training on INCLUDE & Self-Collected Data
 
-1. Download only the needed category ZIPs from **INCLUDE** (Zenodo record `4010759`) into a local folder.
-2. Extract `(30, 126)` wrist-normalised landmark windows (never raw video):
+1. Download only the needed category ZIPs from **INCLUDE** (Zenodo record `4010759`) into `backend/data/include_cache/`.
+2. Extract `(30, 126)` wrist-normalised landmark windows and real `Idle` windows (never raw video):
    ```bash
-   python backend/tools/collect.py --include-dir /path/to/include_clips
+   python backend/tools/collect.py --include-dir backend/data/include_cache
    ```
-3. Train and evaluate with a signer-independent split (writes `backend/data/training_log.md`):
+3. Train and evaluate with a genuine signer/recording-independent `GroupShuffleSplit` (writes `backend/data/training_log.md` and saves `backend/models/bundles/v0.2.0/`):
    ```bash
    python backend/tools/train.py
    python backend/tools/evaluate.py
    ```
-   *(If no dataset is present yet, `setup.sh` / `setup.bat` runs `python tools/train.py --bootstrap-if-missing` to generate initial prototype landmark windows and train the baseline so the app works out of the box.)*
 
 ---
 
@@ -68,74 +83,14 @@ docker run -p 8000:8000 signbridge
 
 ---
 
-## File Structure
-
-```text
-.
-├── README.md
-├── run.sh / run.bat
-├── setup.sh / setup.bat
-├── Dockerfile
-├── .gitignore
-├── backend/
-│   ├── app.py
-│   ├── config.yaml
-│   ├── requirements.txt
-│   ├── signbridge/
-│   │   ├── __init__.py
-│   │   ├── landmarks.py
-│   │   ├── features.py
-│   │   ├── model.py
-│   │   ├── sentence.py
-│   │   ├── tts.py
-│   │   ├── learn.py
-│   │   └── store.py
-│   ├── tools/
-│   │   ├── collect.py
-│   │   ├── train.py
-│   │   ├── record.py
-│   │   └── evaluate.py
-│   ├── data/
-│   │   ├── vocabulary.json
-│   │   ├── licence_register.md
-│   │   └── README.md
-│   └── tests/
-│       ├── test_landmarks.py
-│       ├── test_model.py
-│       ├── test_sentence.py
-│       └── test_api.py
-└── frontend/
-    ├── package.json
-    ├── vite.config.ts
-    ├── tsconfig.json
-    ├── index.html
-    ├── public/
-    │   ├── learn/        # 25 reference GIFs
-    │   └── signs/        # 25 word GIFs + alpha/ (a-z fingerspelling GIFs)
-    └── src/
-        ├── main.tsx
-        ├── App.tsx
-        ├── index.css
-        ├── lib/          # api.ts, ws.ts, types.ts
-        ├── components/   # Camera.tsx, SentenceBar.tsx, PredictionChips.tsx, SignCard.tsx, ScoreRing.tsx, Nav.tsx
-        ├── pages/        # Home.tsx, Translate.tsx, SpeechToSign.tsx, Learn.tsx, Lesson.tsx, History.tsx, Settings.tsx
-        └── i18n/         # en.json, hi.json
-```
-
----
-
 ## Licences & Attribution
-- **INCLUDE Dataset** (Zenodo record 4010759, Chennai): Licensed under **CC BY 4.0** (attribution required).
+- **INCLUDE Dataset** (Sridhar et al., ACM MM 2020; Zenodo record `4010759`, Chennai): Licensed under **CC BY 4.0** (open access, attribution required).
 - **ISLRTC Dictionary** (3rd ed., Feb 2021, New Delhi): Ground-truth reference for ISL sign forms.
 - **Future Data Sources (not included in this build):** `iSign` (research-only, gated), `FDMSE-ISL` (request-only), `CISLR`, `ISLTranslate`.
 
 ---
 
 ## Honest Limits
-- Recognises **only the fixed 25-sign vocabulary** — does not translate fluent ISL.
+- Recognises **only trained signs** in the active bundle — untrained signs are marked **Not trained yet** and excluded from prediction and Learn scoring.
 - Does **not** model ISL grammar or non-manual markers (facial expressions, mouth patterns) in this release.
 - ISL signs vary across Indian regions and Deaf schools; always review and confirm words before speaking.
-
-## Future Ideas
-- Phase 2: Add MediaPipe Pose Landmarker to capture upper-body & face-relative sign locations.
-- Regional dialect packs and LSTM/GRU comparison once multi-signer INCLUDE + self-collected data is trained.

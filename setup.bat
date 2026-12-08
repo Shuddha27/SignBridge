@@ -52,10 +52,10 @@ if !TASK_SIZE! LSS 1000000 (
 )
 certutil -hashfile "%TASK_FILE%" SHA256
 
-if not exist "%MODEL_DIR%\bundles\v0.1.0\model.pkl" (
-  echo Bootstrapping initial baseline model...
-  python tools\train.py --bootstrap-if-missing
-  if errorlevel 1 exit /b 1
+if not exist "%MODEL_DIR%\bundles\v0.2.0\model.pkl" (
+  echo NOTE: No trained model bundle at %MODEL_DIR%\bundles\v0.2.0\model.pkl.
+  echo Download INCLUDE category ZIPs ^(Zenodo 4010759^) into backend\data\include_cache\,
+  echo then run: python tools\collect.py ^&^& python tools\train.py
 )
 
 cd /d "%FRONTEND_DIR%"

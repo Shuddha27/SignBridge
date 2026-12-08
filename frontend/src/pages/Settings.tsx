@@ -145,6 +145,21 @@ export const Settings: React.FC<SettingsProps> = ({ settings, onUpdate, onResetA
         </label>
 
         <label className="text-sm font-medium flex flex-col gap-1">
+          Hand Detection Sensitivity ({Math.round((settings.detection_confidence ?? 0.35) * 100)}%)
+          <input
+            type="range"
+            min={0.30}
+            max={0.60}
+            step={0.05}
+            value={settings.detection_confidence ?? 0.35}
+            onChange={(e) => onUpdate({ detection_confidence: Number(e.target.value) })}
+          />
+          <span className="text-xs" style={{ color: 'var(--sb-muted)' }}>
+            Lower (30–35%) helps in dim lighting; higher reduces false hand detections.
+          </span>
+        </label>
+
+        <label className="text-sm font-medium flex flex-col gap-1">
           Camera
           <select
             value={settings.camera_id}

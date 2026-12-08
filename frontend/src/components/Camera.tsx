@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { CameraOff, Video } from 'lucide-react';
 
 const HAND_CONNECTIONS: Array<[number, number]> = [
@@ -9,36 +9,106 @@ const HAND_CONNECTIONS: Array<[number, number]> = [
   [13, 17], [0, 17], [17, 18], [18, 19], [19, 20],
 ];
 
+export interface CameraHandle {
+  drawLandmarks: (landmarks: number[][][]) => void;
+}
+
 interface CameraProps {
   active: boolean;
   cameraId?: string;
   mirrored?: boolean;
   showLandmarks?: boolean;
-  landmarks?: number[][][];
   statusPill?: { text: string; tone: 'live' | 'ok' | 'warn' | 'muted' };
   onFrame?: (base64Jpeg: string) => void;
   fps?: number;
   className?: string;
 }
 
-export const Camera: React.FC<CameraProps> = ({
+export const Camera = forwardRef<CameraHandle, CameraProps>(({
   active,
   cameraId,
   mirrored = true,
   showLandmarks = true,
-  landmarks = [],
   statusPill,
   onFrame,
-  fps = 15,
+  fps = 14,
   className = '',
-}) => {
+}, ref) => {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const overlayRef = useRef<HTMLCanvasElement | null>(null);
   const captureRef = useRef<HTMLCanvasElement | null>(null);
   const onFrameRef = useRef(onFrame);
   onFrameRef.current = onFrame;
 
+  const showLandmarksRef = useRef(showLandmarks);
+  showLandmarksRef.current = showLandmarks;
+  const mirroredRef = useRef(mirrored);
+  mirroredRef.current = mirrored;
+
   const [camError, setCamError] = useState<string | null>(null);
+
+  const drawLandmarksDirect = (landmarks: number[][][]) => {
+    const canvas = overlayRef.current;
+    const video = videoRef.current;
+    if (!canvas || !video) return;
+
+    const rect = video.getBoundingClientRect();
+    const cw = Math.max(1, Math.round(rect.width));
+    const ch = Math.max(1, Math.round(rect.height));
+    if (canvas.width !== cw || canvas.height !== ch) {
+      canvas.width = cw;
+      canvas.height = ch;
+    }
+
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.clearRect(0, 0, cw, ch);
+
+    if (!showLandmarksRef.current || !landmarks || landmarks.length === 0) return;
+
+    // Compute exact displayed video rect inside object-contain box
+    const vw = video.videoWidth || cw;
+    const vh = video.videoHeight || ch;
+    const scale = Math.min(cw / vw, ch / vh);
+    const drawW = vw * scale;
+    const drawH = vh * scale;
+    const offsetX = (cw - drawW) / 2;
+    const offsetY = (ch - drawH) / 2;
+
+    const isMirrored = mirroredRef.current;
+    const radius = Math.max(4, cw * 0.008);
+
+    ctx.lineWidth = 2.5;
+    ctx.strokeStyle = '#818CF8';
+    ctx.fillStyle = '#F59E0B';
+
+    for (const hand of landmarks) {
+      for (const [a, b] of HAND_CONNECTIONS) {
+        const pa = hand[a];
+        const pb = hand[b];
+        if (!pa || !pb) continue;
+        const ax = offsetX + (isMirrored ? 1 - pa[0] : pa[0]) * drawW;
+        const ay = offsetY + pa[1] * drawH;
+        const bx = offsetX + (isMirrored ? 1 - pb[0] : pb[0]) * drawW;
+        const by = offsetY + pb[1] * drawH;
+        ctx.beginPath();
+        ctx.moveTo(ax, ay);
+        ctx.lineTo(bx, by);
+        ctx.stroke();
+      }
+      for (const pt of hand) {
+        const px = offsetX + (isMirrored ? 1 - pt[0] : pt[0]) * drawW;
+        const py = offsetY + pt[1] * drawH;
+        ctx.beginPath();
+        ctx.arc(px, py, radius, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  };
+
+  useImperativeHandle(ref, () => ({
+    drawLandmarks: drawLandmarksDirect,
+  }));
 
   useEffect(() => {
     if (!active) return;
@@ -73,68 +143,41 @@ export const Camera: React.FC<CameraProps> = ({
 
   useEffect(() => {
     if (!active || !onFrameRef.current) return;
-    const intervalMs = Math.max(50, Math.round(1000 / fps));
+    const intervalMs = Math.max(60, Math.round(1000 / fps));
     const id = window.setInterval(() => {
       const video = videoRef.current;
       if (!video || video.readyState < 2 || !onFrameRef.current) return;
+      const vw = video.videoWidth;
+      const vh = video.videoHeight;
+      if (!vw || !vh) return;
+
       if (!captureRef.current) {
         captureRef.current = document.createElement('canvas');
       }
       const canvas = captureRef.current;
-      canvas.width = 480;
-      canvas.height = 360;
+      // Preserve native stream aspect ratio with long edge = 640px
+      const scale = 640 / Math.max(vw, vh);
+      const targetW = Math.max(1, Math.round(vw * scale));
+      const targetH = Math.max(1, Math.round(vh * scale));
+      if (canvas.width !== targetW || canvas.height !== targetH) {
+        canvas.width = targetW;
+        canvas.height = targetH;
+      }
       const ctx = canvas.getContext('2d');
       if (!ctx) return;
-      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-      const dataUrl = canvas.toDataURL('image/jpeg', 0.8);
+      ctx.drawImage(video, 0, 0, targetW, targetH);
+      const dataUrl = canvas.toDataURL('image/jpeg', 0.85);
       onFrameRef.current(dataUrl);
     }, intervalMs);
 
     return () => window.clearInterval(id);
   }, [active, fps]);
 
-  useEffect(() => {
-    const canvas = overlayRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-    if (!showLandmarks || !landmarks.length) return;
-
-    ctx.lineWidth = 2;
-    ctx.strokeStyle = '#818CF8';
-    ctx.fillStyle = '#F59E0B';
-
-    for (const hand of landmarks) {
-      for (const [a, b] of HAND_CONNECTIONS) {
-        const pa = hand[a];
-        const pb = hand[b];
-        if (!pa || !pb) continue;
-        const ax = (mirrored ? 1 - pa[0] : pa[0]) * canvas.width;
-        const ay = pa[1] * canvas.height;
-        const bx = (mirrored ? 1 - pb[0] : pb[0]) * canvas.width;
-        const by = pb[1] * canvas.height;
-        ctx.beginPath();
-        ctx.moveTo(ax, ay);
-        ctx.lineTo(bx, by);
-        ctx.stroke();
-      }
-      for (const pt of hand) {
-        const px = (mirrored ? 1 - pt[0] : pt[0]) * canvas.width;
-        const py = pt[1] * canvas.height;
-        ctx.beginPath();
-        ctx.arc(px, py, 3.5, 0, Math.PI * 2);
-        ctx.fill();
-      }
-    }
-  }, [landmarks, showLandmarks, mirrored]);
-
   const pillStyles: Record<'live' | 'ok' | 'warn' | 'muted', { bg: string; color: string }> = {
     live: { bg: 'var(--sb-accent-soft)', color: 'var(--sb-accent)' },
     ok: { bg: 'var(--sb-success-soft)', color: 'var(--sb-success)' },
     warn: { bg: 'var(--sb-danger-soft)', color: 'var(--sb-danger)' },
-    muted: { bg: 'rgba(17,24,39,0.65)', color: '#F3F4F6' },
+    muted: { bg: 'rgba(17,24,39,0.72)', color: '#F3F4F6' },
   };
 
   return (
@@ -160,13 +203,11 @@ export const Camera: React.FC<CameraProps> = ({
             autoPlay
             playsInline
             muted
-            className="w-full h-full object-cover"
+            className="w-full h-full object-contain"
             style={{ transform: mirrored ? 'scaleX(-1)' : 'none' }}
           />
           <canvas
             ref={overlayRef}
-            width={640}
-            height={480}
             className="absolute inset-0 w-full h-full pointer-events-none"
           />
         </>
@@ -185,4 +226,6 @@ export const Camera: React.FC<CameraProps> = ({
       )}
     </div>
   );
-};
+});
+
+Camera.displayName = 'Camera';

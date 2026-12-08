@@ -9,12 +9,18 @@ import type { LearnProgress, SignItem } from '../lib/types';
 interface HomeProps {
   signs: SignItem[];
   progress: LearnProgress | null;
+  health: {
+    online: boolean;
+    model_version: string | null;
+    trained_signs: string[];
+    overall_accuracy: number | null;
+  };
   onNavigate: (route: NavRoute) => void;
   onOpenLesson: (signId: string) => void;
   t: typeof en;
 }
 
-export const Home: React.FC<HomeProps> = ({ signs, progress, onNavigate, onOpenLesson, t }) => {
+export const Home: React.FC<HomeProps> = ({ signs, progress, health, onNavigate, onOpenLesson, t }) => {
   const todayStr = new Date().toLocaleDateString('en-IN', {
     weekday: 'long',
     day: 'numeric',
@@ -50,6 +56,26 @@ export const Home: React.FC<HomeProps> = ({ signs, progress, onNavigate, onOpenL
               {t.home.subtitle}
             </p>
           </div>
+        </div>
+        <div className="flex flex-col items-start sm:items-end gap-1 text-xs" style={{ color: 'var(--sb-muted)' }}>
+          <span
+            className="px-2.5 py-1 rounded-full font-semibold"
+            style={{
+              backgroundColor: health.online ? 'var(--sb-success-soft)' : 'var(--sb-danger-soft)',
+              color: health.online ? 'var(--sb-success)' : 'var(--sb-danger)',
+            }}
+          >
+            Backend {health.online ? 'Online' : 'Offline'}
+          </span>
+          <span>
+            Model: <strong>{health.model_version || 'Not loaded'}</strong> · Trained:{' '}
+            <strong>{health.trained_signs.length}/25</strong>
+          </span>
+          {health.overall_accuracy !== null && (
+            <span>
+              Test accuracy: <strong>{Math.round(health.overall_accuracy * 100)}%</strong>
+            </span>
+          )}
         </div>
       </div>
 

@@ -5,14 +5,15 @@
     "speech_rate": 175,
     "input_mode": "confirm",
     "confidence_threshold": 0.8,
+    "detection_confidence": 0.35,
     "landmark_overlay": true,
-    "dark_mode": true,
+    "dark_mode": false,
     "text_size": "normal",
     "camera_id": ""
   },
   "history": [],
   "learn": {
-    "xp": 20,
+    "xp": 30,
     "streak": 2,
     "last_active_date": "2026-12-09",
     "daily_goal": 3,
@@ -23,10 +24,16 @@
     "signs": {
       "hello": {
         "status": "practising",
-        "practice_passes": 2,
+        "practice_passes": 3,
         "quiz_passes": 0,
         "best_score": 88,
         "attempts": [
+          {
+            "kind": "practice",
+            "score": 88,
+            "passed": true,
+            "at": "2026-12-08T19:51:31.250250+00:00"
+          },
           {
             "kind": "practice",
             "score": 88,

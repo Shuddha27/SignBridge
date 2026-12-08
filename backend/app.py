@@ -67,45 +67,35 @@ def _load_vocab() -> dict[str, Any]:
         return json.load(f)
 
 
+def _create_landmarker(running_mode: str = "IMAGE", det_conf: Optional[float] = None) -> Optional[HandLandmarkerWrapper]:
+    if not TASK_PATH.exists():
+        return None
+    rec = CFG["recognition"]
+    conf = float(det_conf if det_conf is not None else store.get_settings().get("detection_confidence", rec["min_hand_detection_confidence"]))
+    return HandLandmarkerWrapper(
+        model_path=TASK_PATH,
+        running_mode=running_mode,
+        min_detection_confidence=conf,
+        min_presence_confidence=conf,
+        min_tracking_confidence=float(rec["min_tracking_confidence"]),
+    )
+
+
 def _startup() -> None:
     global landmarker, bundle
-    rec = CFG["recognition"]
-
     if TASK_PATH.exists():
-        landmarker = HandLandmarkerWrapper(
-            model_path=TASK_PATH,
-            running_mode="IMAGE",
-            min_detection_confidence=rec["min_hand_detection_confidence"],
-            min_tracking_confidence=rec["min_tracking_confidence"],
-        )
+        landmarker = _create_landmarker("IMAGE")
     else:
         msg = f"Missing MediaPipe model: {TASK_PATH}. Run setup.sh / setup.bat."
         startup_warnings.append(msg)
         logger.warning(msg)
 
-    if not (BUNDLE_DIR / "model.pkl").exists():
-        try:
-            from tools.train import bootstrap_landmarks, train_and_select
-
-            bootstrap_landmarks(VOCAB_PATH, LANDMARKS_DIR, REFERENCES_DIR)
-            feat_cfg = FeatureConfig(
-                window_size=rec["window_size"],
-                include_velocity=rec.get("include_velocity", False),
-                max_missing_hand_ratio=rec["max_missing_hand_ratio"],
-            )
-            bundle = train_and_select(
-                landmarks_dir=LANDMARKS_DIR,
-                bundle_dir=BUNDLE_DIR,
-                log_path=BASE_DIR / CFG["paths"]["training_log"],
-                feat_cfg=feat_cfg,
-                vocab_path=VOCAB_PATH,
-            )
-        except Exception as exc:
-            msg = f"Model bootstrap failed: {exc}"
-            startup_warnings.append(msg)
-            logger.warning(msg)
-    else:
+    if (BUNDLE_DIR / "model.pkl").exists():
         bundle = ModelBundle.load(BUNDLE_DIR)
+    else:
+        msg = f"No trained model bundle found at {BUNDLE_DIR}. Run collect.py and train.py."
+        startup_warnings.append(msg)
+        logger.warning(msg)
 
 
 _startup()
@@ -156,13 +146,18 @@ class HistoryCreateRequest(BaseModel):
 # --- REST endpoints ---
 @app.get("/api/health")
 def health() -> dict[str, Any]:
+    trained_signs = [c for c in (bundle.classes if bundle else []) if c != IDLE_LABEL]
+    report = (bundle.metadata.get("signer_independent_report", {}) if bundle else {})
     return {
         "status": "ok",
         "model_loaded": bundle is not None,
         "model_type": bundle.model_type if bundle else None,
+        "model_version": BUNDLE_DIR.name if bundle else None,
         "landmarker_loaded": landmarker is not None,
         "tts_available": tts.available,
         "classes": bundle.classes if bundle else [],
+        "trained_signs": trained_signs,
+        "overall_accuracy": report.get("overall_accuracy"),
         "warnings": startup_warnings,
     }
 
@@ -278,9 +273,14 @@ def get_settings() -> dict[str, Any]:
 
 @app.patch("/api/settings")
 def update_settings(patch: dict[str, Any]) -> dict[str, Any]:
+    global landmarker
     updated = store.update_settings(patch)
     if "input_mode" in updated:
         sentence_builder.set_mode(updated["input_mode"])
+    if "detection_confidence" in patch and TASK_PATH.exists():
+        if landmarker is not None:
+            landmarker.close()
+        landmarker = _create_landmarker("IMAGE", float(updated["detection_confidence"]))
     return updated
 
 
@@ -297,34 +297,18 @@ def reset_data() -> dict[str, Any]:
 
 @app.post("/api/model/retrain")
 def retrain_model() -> dict[str, Any]:
-    """Retrain the baseline classifier on all local landmark .npy files and hot-reload."""
+    """Retrain the baseline classifier on all real local landmark .npy files and hot-reload."""
     global bundle
     from tools.train import train_and_select
 
     rec = CFG["recognition"]
-    feat_cfg = FeatureConfig(
-        window_size=rec["window_size"],
-        include_velocity=rec.get("include_velocity", False),
-        max_missing_hand_ratio=rec["max_missing_hand_ratio"],
-    )
-
-    # Update Learn reference windows from real recorded takes when available
-    REFERENCES_DIR.mkdir(parents=True, exist_ok=True)
-    if LANDMARKS_DIR.exists():
-        for sign_dir in LANDMARKS_DIR.iterdir():
-            if not sign_dir.is_dir() or sign_dir.name == IDLE_LABEL:
-                continue
-            rec_files = sorted(sign_dir.glob("*_rec_*.npy"))
-            if rec_files:
-                arrs = [np.load(p) for p in rec_files]
-                mean_ref = np.mean(np.stack(arrs, axis=0), axis=0).astype(np.float32)
-                np.save(REFERENCES_DIR / f"{sign_dir.name}.npy", mean_ref)
-
     bundle = train_and_select(
         landmarks_dir=LANDMARKS_DIR,
         bundle_dir=BUNDLE_DIR,
         log_path=BASE_DIR / CFG["paths"]["training_log"],
-        feat_cfg=feat_cfg,
+        references_dir=REFERENCES_DIR,
+        window_size=rec["window_size"],
+        max_missing_hand_ratio=rec["max_missing_hand_ratio"],
         vocab_path=VOCAB_PATH,
     )
     report = bundle.metadata.get("signer_independent_report", {})
@@ -352,6 +336,18 @@ async def ws_translate(websocket: WebSocket) -> None:
     )
     vocab_labels = {s["id"]: s["label"] for s in _load_vocab()["signs"]}
 
+    # Try MediaPipe VIDEO mode per session for faster inter-frame tracking; fallback to IMAGE mode
+    session_landmarker: Optional[HandLandmarkerWrapper] = None
+    use_video_mode = False
+    if TASK_PATH.exists():
+        try:
+            session_landmarker = _create_landmarker("VIDEO", float(settings.get("detection_confidence", rec["min_hand_detection_confidence"])))
+            use_video_mode = True
+        except Exception:
+            session_landmarker = None
+            use_video_mode = False
+    last_ts_ms = 0
+
     try:
         while True:
             payload = await websocket.receive_json()
@@ -369,13 +365,15 @@ async def ws_translate(websocket: WebSocket) -> None:
                 continue
 
             t0 = time.perf_counter()
-            if landmarker is None:
+            if landmarker is None and session_landmarker is None:
                 await websocket.send_json({
                     "status": "landmarker_missing",
-                    "label": "Setup required",
+                    "label": "Setup required — hand model missing. Run setup.",
                     "confidence": 0.0,
                     "top3": [],
                     "landmarks": [],
+                    "buffer_fill": len(window_buf),
+                    "window_size": feat_cfg.window_size,
                     "sentence": sentence_builder.to_dict(),
                     "accepted": False,
                     "latency_ms": 0.0,
@@ -386,7 +384,23 @@ async def ws_translate(websocket: WebSocket) -> None:
             if bgr is None:
                 continue
 
-            det = landmarker.detect_image(bgr, mirrored=bool(payload.get("mirrored", True)))
+            mirrored = bool(payload.get("mirrored", True))
+            if use_video_mode and session_landmarker is not None:
+                now_ms = int(time.monotonic() * 1000)
+                if now_ms <= last_ts_ms:
+                    now_ms = last_ts_ms + 1
+                last_ts_ms = now_ms
+                try:
+                    det = session_landmarker.detect_video_frame(bgr, timestamp_ms=now_ms, mirrored=mirrored)
+                except Exception:
+                    use_video_mode = False
+                    det = landmarker.detect_image(bgr, mirrored=mirrored) if landmarker else None
+            else:
+                det = landmarker.detect_image(bgr, mirrored=mirrored) if landmarker else None
+
+            if det is None:
+                continue
+
             window_buf.push(det.left_hand, det.right_hand)
 
             if not det.has_hands:
@@ -396,6 +410,8 @@ async def ws_translate(websocket: WebSocket) -> None:
                     "confidence": 0.0,
                     "top3": [],
                     "landmarks": [],
+                    "buffer_fill": len(window_buf),
+                    "window_size": feat_cfg.window_size,
                     "sentence": sentence_builder.to_dict(),
                     "accepted": False,
                     "latency_ms": round((time.perf_counter() - t0) * 1000, 1),
@@ -406,11 +422,12 @@ async def ws_translate(websocket: WebSocket) -> None:
             if feat is None or bundle is None:
                 await websocket.send_json({
                     "status": "buffering",
-                    "label": "Listening",
+                    "label": "Listening" if bundle is not None else "Model not trained yet",
                     "confidence": 0.0,
                     "top3": [],
                     "landmarks": det.to_overlay_landmarks(),
                     "buffer_fill": len(window_buf),
+                    "window_size": feat_cfg.window_size,
                     "sentence": sentence_builder.to_dict(),
                     "accepted": False,
                     "latency_ms": round((time.perf_counter() - t0) * 1000, 1),
@@ -444,6 +461,8 @@ async def ws_translate(websocket: WebSocket) -> None:
                 "streak": decision.streak,
                 "top3": top3,
                 "landmarks": det.to_overlay_landmarks(),
+                "buffer_fill": len(window_buf),
+                "window_size": feat_cfg.window_size,
                 "sentence": sentence_builder.to_dict(),
                 "accepted": decision.accepted,
                 "accepted_word": accepted_word,
@@ -451,6 +470,9 @@ async def ws_translate(websocket: WebSocket) -> None:
             })
     except WebSocketDisconnect:
         return
+    finally:
+        if session_landmarker is not None:
+            session_landmarker.close()
 
 
 @app.websocket("/ws/learn/{sign_id}")

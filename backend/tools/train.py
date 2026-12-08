@@ -1,23 +1,23 @@
-"""Train SignBridge baseline classifier (RandomForest / SVM / KNN) with signer-independent split.
+"""Train SignBridge baseline classifier on REAL landmark .npy files only.
 
-Uses the exact same `build_window_features` extractor as live serving.
-Supports `--bootstrap-if-missing` to generate deterministic prototype landmark
-sequences for all 25 signs + Idle when no recorded/INCLUDE dataset is present yet.
+No synthetic/bootstrap data. Signer/recording group is parsed properly so
+augmented copies (_left_tilt/_right_tilt) and takes from the same signer
+never leak across train and test splits.
 """
 
 from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
-from collections import defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
 
 import numpy as np
 import yaml
 from sklearn.ensemble import RandomForestClassifier
-from sklearn.metrics import accuracy_score
+from sklearn.metrics import accuracy_score, confusion_matrix
 from sklearn.model_selection import GroupShuffleSplit
 from sklearn.neighbors import KNeighborsClassifier
 from sklearn.pipeline import make_pipeline
@@ -32,107 +32,74 @@ from signbridge.features import (  # noqa: E402
     FRAME_COORD_DIM,
     FeatureConfig,
     build_window_features,
+    resample_sequence,
 )
 from signbridge.model import IDLE_LABEL, ModelBundle  # noqa: E402
 
-
-def _generate_prototype_window(seed: int, two_handed: bool, is_dynamic: bool, is_idle: bool = False) -> np.ndarray:
-    """Create a deterministic (30, 126) prototype landmark window for bootstrapping."""
-    rng = np.random.default_rng(seed)
-    base_right = rng.normal(0.0, 0.35, size=(21, 3)).astype(np.float32)
-    base_right[0] = 0.0  # wrist at origin
-    scale_r = float(np.max(np.linalg.norm(base_right, axis=1))) or 1.0
-    base_right /= scale_r
-
-    if two_handed:
-        base_left = rng.normal(0.0, 0.35, size=(21, 3)).astype(np.float32)
-        base_left[0] = 0.0
-        scale_l = float(np.max(np.linalg.norm(base_left, axis=1))) or 1.0
-        base_left /= scale_l
-    else:
-        base_left = np.zeros((21, 3), dtype=np.float32)
-
-    if is_idle:
-        base_right[:] = 0.0
-        base_left[:] = 0.0
-
-    seq = np.zeros((DEFAULT_WINDOW_SIZE, FRAME_COORD_DIM), dtype=np.float32)
-    motion_vec = rng.normal(0.0, 0.04 if is_dynamic else 0.005, size=(21, 3)).astype(np.float32)
-    motion_vec[0] = 0.0
-
-    for t in range(DEFAULT_WINDOW_SIZE):
-        phase = np.sin(2.0 * np.pi * t / DEFAULT_WINDOW_SIZE) if is_dynamic else 0.05 * (t / DEFAULT_WINDOW_SIZE)
-        r_frame = (base_right + phase * motion_vec).reshape(-1)
-        l_frame = (base_left - phase * motion_vec).reshape(-1) if two_handed else np.zeros(63, dtype=np.float32)
-        seq[t, :63] = l_frame
-        seq[t, 63:] = r_frame
-    return seq
+MIN_CLIPS_PER_SIGN = 10
 
 
-def bootstrap_landmarks(vocab_path: Path, landmarks_dir: Path, references_dir: Path) -> None:
-    """Populate initial reference windows and bootstrap training clips for all 25 signs + Idle."""
-    with open(vocab_path, "r", encoding="utf-8") as f:
-        vocab = json.load(f)
+def parse_group_from_filename(npy_stem: str) -> str:
+    """Extract the real signer/recording group from a .npy filename stem.
 
-    references_dir.mkdir(parents=True, exist_ok=True)
-    landmarks_dir.mkdir(parents=True, exist_ok=True)
-
-    signers = ["signer_a", "signer_b", "signer_c", "signer_d"]
-    for idx, sign in enumerate(vocab["signs"]):
-        sid = sign["id"]
-        two_handed = sign.get("hands", 1) == 2
-        is_dynamic = sign.get("type", "dynamic") == "dynamic"
-
-        ref_win = _generate_prototype_window(seed=1000 + idx * 17, two_handed=two_handed, is_dynamic=is_dynamic)
-        np.save(references_dir / f"{sid}.npy", ref_win)
-
-        s_dir = landmarks_dir / sid
-        s_dir.mkdir(parents=True, exist_ok=True)
-        if not list(s_dir.glob("*.npy")):
-            rng = np.random.default_rng(2000 + idx)
-            for s_idx, signer in enumerate(signers):
-                for take in range(4):
-                    noise = rng.normal(0.0, 0.03 + 0.01 * s_idx, size=ref_win.shape).astype(np.float32)
-                    sample = ref_win + noise
-                    np.save(s_dir / f"{signer}_boot_{take:02d}.npy", sample)
-
-    idle_dir = landmarks_dir / IDLE_LABEL
-    idle_dir.mkdir(parents=True, exist_ok=True)
-    if not list(idle_dir.glob("*.npy")):
-        rng = np.random.default_rng(9999)
-        for s_idx, signer in enumerate(signers):
-            for take in range(6):
-                idle_win = _generate_prototype_window(seed=9000 + s_idx * 10 + take, two_handed=False, is_dynamic=False, is_idle=True)
-                idle_win += rng.normal(0.0, 0.015, size=idle_win.shape).astype(np.float32)
-                np.save(idle_dir / f"{signer}_idle_{take:02d}.npy", idle_win)
+    Formats:
+    - INCLUDE: `<recording_base>__<full_stem>` -> `<recording_base>`
+    - Record mode: `<signer_id>_rec_<timestamp>` -> `<signer_id>`
+    - Idle: `<recording_base>_idle_<idx>` -> `<recording_base>`
+    """
+    if "__" in npy_stem:
+        return npy_stem.split("__", 1)[0] or "unknown"
+    if "_rec_" in npy_stem:
+        return npy_stem.split("_rec_", 1)[0] or "unknown"
+    if "_idle_" in npy_stem:
+        return npy_stem.split("_idle_", 1)[0] or "unknown"
+    return re.sub(r"(_left_tilt|_right_tilt)$", "", npy_stem, flags=re.IGNORECASE) or "unknown"
 
 
 def load_dataset(
-    landmarks_dir: Path, feat_cfg: FeatureConfig, allowed_labels: set[str] | None = None
-) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    landmarks_dir: Path,
+    feat_cfg: FeatureConfig,
+    min_clips: int = MIN_CLIPS_PER_SIGN,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, dict[str, int]]:
     X_list: list[np.ndarray] = []
     y_list: list[str] = []
     groups: list[str] = []
+    class_counts: dict[str, int] = {}
+
+    if not landmarks_dir.exists():
+        raise RuntimeError(f"Landmarks directory does not exist: {landmarks_dir}. Run tools/collect.py on INCLUDE first.")
 
     for class_dir in sorted(landmarks_dir.iterdir()):
         if not class_dir.is_dir():
             continue
         label = class_dir.name
-        if allowed_labels is not None and label not in allowed_labels and label != IDLE_LABEL:
-            continue
-        for npy_file in sorted(class_dir.glob("*.npy")):
+        npy_files = sorted(class_dir.glob("*.npy"))
+        valid_files: list[tuple[Path, np.ndarray]] = []
+        for npy_file in npy_files:
             arr = np.load(npy_file)
-            if arr.ndim != 2 or arr.shape[1] != FRAME_COORD_DIM:
-                continue
+            if arr.ndim == 2 and arr.shape[1] == FRAME_COORD_DIM and len(arr) > 0:
+                valid_files.append((npy_file, arr))
+
+        if label != IDLE_LABEL and len(valid_files) < min_clips:
+            continue
+        if not valid_files:
+            continue
+
+        class_counts[label] = len(valid_files)
+        for npy_file, arr in valid_files:
             X_list.append(build_window_features(arr, feat_cfg))
             y_list.append(label)
-            signer = npy_file.stem.split("_")[0] or "unknown"
-            groups.append(signer)
+            groups.append(parse_group_from_filename(npy_file.stem))
 
     if not X_list:
-        raise RuntimeError(f"No valid .npy landmark files found in {landmarks_dir}")
+        raise RuntimeError(
+            f"No usable classes (>= {min_clips} clips) found in {landmarks_dir}. "
+            "Download INCLUDE category ZIPs and run tools/collect.py first."
+        )
+    if IDLE_LABEL not in class_counts:
+        raise RuntimeError("Missing 'Idle' class in landmarks_dir. Cannot train without Idle/No-sign rejection.")
 
-    return np.stack(X_list, axis=0), np.array(y_list), np.array(groups)
+    return np.stack(X_list, axis=0), np.array(y_list), np.array(groups), class_counts
 
 
 def evaluate_per_sign_and_signer(y_true: np.ndarray, y_pred: np.ndarray, groups: np.ndarray) -> dict:
@@ -146,29 +113,85 @@ def evaluate_per_sign_and_signer(y_true: np.ndarray, y_pred: np.ndarray, groups:
         mask = groups == grp
         per_signer[str(grp)] = round(float(accuracy_score(y_true[mask], y_pred[mask])), 4)
 
+    labels = sorted(set(y_true) | set(y_pred))
+    cm = confusion_matrix(y_true, y_pred, labels=labels)
+    confusions: list[dict] = []
+    for i, t_lbl in enumerate(labels):
+        for j, p_lbl in enumerate(labels):
+            if i != j and cm[i, j] > 0:
+                confusions.append({"true": t_lbl, "predicted": p_lbl, "count": int(cm[i, j])})
+    confusions.sort(key=lambda x: x["count"], reverse=True)
+
     return {
         "overall_accuracy": round(float(accuracy_score(y_true, y_pred)), 4),
         "per_sign": per_sign,
         "per_signer": per_signer,
+        "top_confusions": confusions[:15],
     }
 
 
-def write_training_log(log_path: Path, model_name: str, n_samples: int, report: dict) -> None:
+def rebuild_real_references(
+    landmarks_dir: Path, references_dir: Path, trained_classes: list[str]
+) -> None:
+    """Save mean (30, 126) reference window per trained sign; remove stale ones."""
+    references_dir.mkdir(parents=True, exist_ok=True)
+    for old_file in references_dir.glob("*.npy"):
+        old_file.unlink()
+
+    for sign_id in trained_classes:
+        if sign_id == IDLE_LABEL:
+            continue
+        s_dir = landmarks_dir / sign_id
+        if not s_dir.exists():
+            continue
+        arrs = [resample_sequence(np.load(p), DEFAULT_WINDOW_SIZE) for p in sorted(s_dir.glob("*.npy"))]
+        if arrs:
+            mean_ref = np.mean(np.stack(arrs, axis=0), axis=0).astype(np.float32)
+            np.save(references_dir / f"{sign_id}.npy", mean_ref)
+
+
+def write_training_log(
+    log_path: Path,
+    model_name: str,
+    include_velocity: bool,
+    n_samples: int,
+    class_counts: dict[str, int],
+    report: dict,
+    all_vocab_ids: list[str],
+) -> None:
+    trained = [c for c in sorted(class_counts.keys()) if c != IDLE_LABEL]
+    untrained = [s for s in all_vocab_ids if s not in trained]
+
     lines = [
-        "# SignBridge Training Log",
+        "# SignBridge Training Log (Real INCLUDE Data)",
         "",
         f"- **Timestamp (UTC):** {datetime.now(timezone.utc).isoformat()}",
-        f"- **Winning Baseline Model:** `{model_name}`",
+        f"- **Winning Model:** `{model_name}` (`include_velocity={include_velocity}`)",
         f"- **Total Samples:** {n_samples}",
-        f"- **Signer-Independent Overall Accuracy:** {report['overall_accuracy']:.2%}",
+        f"- **Signer/Recording-Independent Overall Accuracy:** {report['overall_accuracy']:.2%}",
+        f"- **Trained Signs ({len(trained)}/25):** {', '.join(trained) if trained else 'None'}",
+        f"- **Not Trained Yet ({len(untrained)}/25):** {', '.join(untrained) if untrained else 'None'}",
         "",
-        "## Per-Signer Accuracy",
+        "## Sample Counts per Class",
     ]
-    for signer, acc in report["per_signer"].items():
-        lines.append(f"- `{signer}`: {acc:.2%}")
-    lines.extend(["", "## Per-Sign Accuracy"])
+    for cls, cnt in sorted(class_counts.items()):
+        lines.append(f"- `{cls}`: {cnt} clips")
+
+    lines.extend(["", "## Per-Sign Accuracy (Test Split)"])
     for sign, acc in report["per_sign"].items():
         lines.append(f"- `{sign}`: {acc:.2%}")
+
+    lines.extend(["", "## Per-Signer / Recording Group Accuracy (Test Split)"])
+    for signer, acc in report["per_signer"].items():
+        lines.append(f"- `{signer}`: {acc:.2%}")
+
+    lines.extend(["", "## Top Confusions (Test Split)"])
+    if report.get("top_confusions"):
+        for c in report["top_confusions"]:
+            lines.append(f"- `{c['true']}` -> `{c['predicted']}` ({c['count']}x)")
+    else:
+        lines.append("- None (0 misclassifications in test split)")
+
     log_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
@@ -176,95 +199,110 @@ def train_and_select(
     landmarks_dir: Path,
     bundle_dir: Path,
     log_path: Path,
-    feat_cfg: FeatureConfig,
-    phase1_only: bool = False,
+    references_dir: Path,
+    window_size: int = 30,
+    max_missing_hand_ratio: float = 0.30,
     vocab_path: Path | None = None,
+    min_clips: int = MIN_CLIPS_PER_SIGN,
 ) -> ModelBundle:
-    allowed = None
-    if phase1_only and vocab_path and vocab_path.exists():
-        with open(vocab_path, "r", encoding="utf-8") as f:
-            vocab = json.load(f)
-        allowed = {s["id"] for s in vocab["signs"] if s.get("phase") == 1}
-
-    X, y, groups = load_dataset(landmarks_dir, feat_cfg, allowed_labels=allowed)
-    unique_groups = set(groups)
-
-    if len(unique_groups) >= 2:
-        splitter = GroupShuffleSplit(n_splits=1, test_size=0.25, random_state=42)
-        train_idx, test_idx = next(splitter.split(X, y, groups))
-    else:
-        idx = np.arange(len(X))
-        split = max(1, int(len(X) * 0.8))
-        train_idx, test_idx = idx[:split], idx[split:]
-
-    candidates = {
-        "random_forest": RandomForestClassifier(n_estimators=200, random_state=42, n_jobs=-1),
-        "svm_rbf": make_pipeline(StandardScaler(), SVC(kernel="rbf", probability=True, random_state=42)),
-        "knn_5": make_pipeline(StandardScaler(), KNeighborsClassifier(n_neighbors=3)),
-    }
-
+    best_overall = -1.0
     best_name = ""
     best_est = None
-    best_report = {"overall_accuracy": -1.0, "per_sign": {}, "per_signer": {}}
+    best_cfg = None
+    best_report = None
+    best_X = None
+    best_y = None
+    best_counts: dict[str, int] = {}
 
-    for name, est in candidates.items():
-        est.fit(X[train_idx], y[train_idx])
-        preds = est.predict(X[test_idx])
-        report = evaluate_per_sign_and_signer(y[test_idx], preds, groups[test_idx])
-        if report["overall_accuracy"] > best_report["overall_accuracy"]:
-            best_name = name
-            best_est = est
-            best_report = report
+    for use_vel in (False, True):
+        feat_cfg = FeatureConfig(
+            window_size=window_size,
+            include_velocity=use_vel,
+            max_missing_hand_ratio=max_missing_hand_ratio,
+        )
+        X, y, groups, class_counts = load_dataset(landmarks_dir, feat_cfg, min_clips=min_clips)
+        if len(set(groups)) < 2:
+            raise RuntimeError("Need at least 2 distinct signer/recording groups for GroupShuffleSplit.")
 
-    # Refit winning baseline on full dataset for deployment after recording signer-independent score
-    best_est.fit(X, y)
-    classes = sorted(set(y.tolist()))
+        splitter = GroupShuffleSplit(n_splits=1, test_size=0.25, random_state=42)
+        train_idx, test_idx = next(splitter.split(X, y, groups))
+
+        candidates = {
+            "random_forest": RandomForestClassifier(n_estimators=200, random_state=42, n_jobs=-1),
+            "svm_rbf": make_pipeline(StandardScaler(), SVC(kernel="rbf", probability=True, random_state=42)),
+            "knn_5": make_pipeline(StandardScaler(), KNeighborsClassifier(n_neighbors=5)),
+        }
+
+        for name, est in candidates.items():
+            est.fit(X[train_idx], y[train_idx])
+            preds = est.predict(X[test_idx])
+            report = evaluate_per_sign_and_signer(y[test_idx], preds, groups[test_idx])
+            if report["overall_accuracy"] > best_overall:
+                best_overall = report["overall_accuracy"]
+                best_name = name
+                best_est = est
+                best_cfg = feat_cfg
+                best_report = report
+                best_X = X
+                best_y = y
+                best_counts = class_counts
+
+    assert best_est is not None and best_cfg is not None and best_report is not None and best_X is not None and best_y is not None
+
+    # Refit winning baseline on all real data for deployment
+    best_est.fit(best_X, best_y)
+    classes = sorted(set(best_y.tolist()))
     bundle = ModelBundle(
         estimator=best_est,
         classes=classes,
-        feature_config=feat_cfg,
+        feature_config=best_cfg,
         model_type=best_name,
-        metadata={"signer_independent_report": best_report, "samples": int(len(X))},
+        metadata={
+            "signer_independent_report": best_report,
+            "samples": int(len(best_X)),
+            "class_counts": best_counts,
+        },
     )
     bundle.save(bundle_dir)
-    write_training_log(log_path, best_name, len(X), best_report)
+    rebuild_real_references(landmarks_dir, references_dir, classes)
+
+    all_vocab_ids: list[str] = []
+    if vocab_path and vocab_path.exists():
+        with open(vocab_path, "r", encoding="utf-8") as f:
+            all_vocab_ids = [s["id"] for s in json.load(f)["signs"]]
+
+    write_training_log(
+        log_path=log_path,
+        model_name=best_name,
+        include_velocity=best_cfg.include_velocity,
+        n_samples=len(best_X),
+        class_counts=best_counts,
+        report=best_report,
+        all_vocab_ids=all_vocab_ids,
+    )
     return bundle
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Train SignBridge baseline classifier.")
-    parser.add_argument("--bootstrap-if-missing", action="store_true", help="Create initial prototype landmark data if empty")
-    parser.add_argument("--phase1-only", action="store_true", help="Train only on the 12 Phase 1 signs + Idle")
+    parser = argparse.ArgumentParser(description="Train SignBridge baseline classifier on real landmarks.")
+    parser.add_argument("--min-clips", type=int, default=MIN_CLIPS_PER_SIGN)
     args = parser.parse_args()
 
     with open(BACKEND_DIR / "config.yaml", "r", encoding="utf-8") as f:
         cfg = yaml.safe_load(f)
 
-    vocab_path = BACKEND_DIR / cfg["paths"]["vocabulary_json"]
-    landmarks_dir = BACKEND_DIR / cfg["paths"]["landmarks_dir"]
-    references_dir = BACKEND_DIR / cfg["paths"]["references_dir"]
-    bundle_dir = BACKEND_DIR / cfg["paths"]["active_bundle_dir"]
-    log_path = BACKEND_DIR / cfg["paths"]["training_log"]
-
-    if args.bootstrap_if_missing:
-        bootstrap_landmarks(vocab_path, landmarks_dir, references_dir)
-
     rec = cfg["recognition"]
-    feat_cfg = FeatureConfig(
-        window_size=rec["window_size"],
-        include_velocity=rec.get("include_velocity", False),
-        max_missing_hand_ratio=rec["max_missing_hand_ratio"],
-    )
-
     bundle = train_and_select(
-        landmarks_dir=landmarks_dir,
-        bundle_dir=bundle_dir,
-        log_path=log_path,
-        feat_cfg=feat_cfg,
-        phase1_only=args.phase1_only,
-        vocab_path=vocab_path,
+        landmarks_dir=BACKEND_DIR / cfg["paths"]["landmarks_dir"],
+        bundle_dir=BACKEND_DIR / cfg["paths"]["active_bundle_dir"],
+        log_path=BACKEND_DIR / cfg["paths"]["training_log"],
+        references_dir=BACKEND_DIR / cfg["paths"]["references_dir"],
+        window_size=rec["window_size"],
+        max_missing_hand_ratio=rec["max_missing_hand_ratio"],
+        vocab_path=BACKEND_DIR / cfg["paths"]["vocabulary_json"],
+        min_clips=args.min_clips,
     )
-    print(f"Trained {bundle.model_type} on {len(bundle.classes)} classes -> {bundle_dir}")
+    print(f"Trained {bundle.model_type} (vel={bundle.feature_config.include_velocity}) on {len(bundle.classes)} classes -> {BACKEND_DIR / cfg['paths']['active_bundle_dir']}")
 
 
 if __name__ == "__main__":

@@ -74,3 +74,14 @@ Many beginners think "OpenCV + my dataset" is one single thing. Actually, there 
 - Fixed `setup.bat` (rejects Windows Store Python stub) and `run.bat` (clears ports `5174`/`8000` and avoids nested quote bugs).
 - Added `POST /api/model/retrain` + **"Retrain Model Now"** button in Record Mode, plus `VITE_API_URL` / `VITE_WS_URL` support for future Vercel + Docker deployment.
 - Upgraded `Camera.tsx` capture frame size from `320×240` (`0.7`) to `480×360` (`0.8`) for clearer OpenCV/MediaPipe hand landmark detection.
+
+### 2026-12-09 (v0.2.0) — Real INCLUDE Training, Hand-Detection Alignment & UI Polish
+- **Real Dataset (`backend/tools/collect.py`):** Verified all 25 signs against the actual INCLUDE 263-word list (Zenodo `4010759`, CC BY 4.0). 10 signs exist in INCLUDE; 15 do not. Downloaded real `.MOV` clips via HTTP Range requests for `48. Hello` (21/21 kept) and `55. Thank you` (18/18 kept) plus 79 real `Idle` rest/no-hand windows. Fixed `collect.py` to instantiate `VIDEO`-mode landmarkers per clip so timestamps never collide.
+- **Real Training & Evaluation (`backend/tools/train.py`):** Deleted synthetic `bootstrap_landmarks()` and `--bootstrap-if-missing`. Fixed `load_dataset()` group parsing so `_left_tilt`/`_right_tilt` and recording IDs stay grouped in `GroupShuffleSplit(test_size=0.25, random_state=42)`. Trained `models/bundles/v0.2.0/` (`random_forest`, `include_velocity=False`): **96.67%** overall signer/recording-independent accuracy (`Idle`: 100.00%, `hello`: 85.71%, `thank_you`: 100.00%; 118 total samples). Rebuilt `backend/data/references/` from real mean windows only.
+- **Hand Detection Alignment & Performance (`Camera.tsx`, `Translate.tsx`, `app.py`, `config.yaml`):**
+  - Lowered `min_hand_detection_confidence` & `min_hand_presence_confidence` to `0.35` (with a `0.30–0.60` slider in Settings).
+  - Switched `<video>` to `object-contain` and mapped overlay landmarks using `getBoundingClientRect()` + `videoWidth`/`videoHeight` with native-aspect capture (`long edge 640px`, JPEG `0.85`).
+  - Drew landmarks directly on the canvas via `CameraHandle` ref (`radius = max(4, cw * 0.008)`, `#818CF8` skeleton, `#F59E0B` joints) with stale-frame dropping, eliminating React per-frame re-render lag.
+  - Enabled MediaPipe `VIDEO` mode per WebSocket session (with `IMAGE` fallback), added `no_hands > 2s` lighting/distance hint, live diagnostics line (`Hand · FPS · latency ms · buffer x/30`), and fixed `landmarker_missing` status.
+  - Verified `/ws/translate` on real INCLUDE clips: `Hello` (`avg_lat=91.0ms`, `max_conf=0.98`, `9.6 FPS`) and `Thank You` (`avg_lat=89.6ms`, `max_conf=0.99`, `9.6 FPS`).
+- **UI Polish:** Added Home live stats from `/api/health`, `Trained` / `Not trained yet` badges in Learn (disabling Practice/Camera Quiz on untrained signs), fixed `logo.jpg` usage, and removed dead assets + unused `react-router-dom`.

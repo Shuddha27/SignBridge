@@ -68,8 +68,9 @@ class HandLandmarkerWrapper:
         self,
         model_path: str | Path,
         running_mode: str = "IMAGE",
-        min_detection_confidence: float = 0.5,
-        min_tracking_confidence: float = 0.5,
+        min_detection_confidence: float = 0.35,
+        min_presence_confidence: float = 0.35,
+        min_tracking_confidence: float = 0.50,
     ) -> None:
         self.model_path = Path(model_path)
         if not self.model_path.exists():
@@ -94,7 +95,7 @@ class HandLandmarkerWrapper:
             running_mode=vision_mode,
             num_hands=2,
             min_hand_detection_confidence=min_detection_confidence,
-            min_hand_presence_confidence=min_detection_confidence,
+            min_hand_presence_confidence=min_presence_confidence,
             min_tracking_confidence=min_tracking_confidence,
         )
         self._landmarker = mp.tasks.vision.HandLandmarker.create_from_options(options)

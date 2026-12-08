@@ -5,11 +5,12 @@ import type { SignItem, SignProgress } from '../lib/types';
 interface SignCardProps {
   sign: SignItem;
   progress?: SignProgress;
+  trained: boolean;
   locked: boolean;
   onClick: () => void;
 }
 
-export const SignCard: React.FC<SignCardProps> = ({ sign, progress, locked, onClick }) => {
+export const SignCard: React.FC<SignCardProps> = ({ sign, progress, trained, locked, onClick }) => {
   const status = progress?.status || 'not_started';
 
   const statusMeta = {
@@ -25,7 +26,7 @@ export const SignCard: React.FC<SignCardProps> = ({ sign, progress, locked, onCl
       onClick={onClick}
       className="sb-card p-4 text-left flex flex-col gap-3 sb-transition hover:-translate-y-0.5 disabled:opacity-55 disabled:cursor-not-allowed"
     >
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex items-center justify-between gap-2 flex-wrap">
         <span
           className="px-2.5 py-0.5 rounded-full text-xs font-semibold flex items-center gap-1"
           style={{ backgroundColor: statusMeta.bg, color: statusMeta.color }}
@@ -34,8 +35,14 @@ export const SignCard: React.FC<SignCardProps> = ({ sign, progress, locked, onCl
           {locked && <Lock size={12} />}
           <span>{locked ? 'Complete Phase 1' : statusMeta.label}</span>
         </span>
-        <span className="text-xs font-medium" style={{ color: 'var(--sb-muted)' }}>
-          {sign.hands === 2 ? '2 hands' : '1 hand'}
+        <span
+          className="px-2 py-0.5 rounded-full text-[11px] font-semibold"
+          style={{
+            backgroundColor: trained ? 'var(--sb-primary-soft)' : 'var(--sb-border)',
+            color: trained ? 'var(--sb-primary)' : 'var(--sb-muted)',
+          }}
+        >
+          {trained ? 'Trained' : 'Not trained yet'}
         </span>
       </div>
 

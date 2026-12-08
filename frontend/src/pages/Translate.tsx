@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Copy, Download, Save, Send, Square, Trash2, Volume2 } from 'lucide-react';
-import { Camera } from '../components/Camera';
+import { Camera, type CameraHandle } from '../components/Camera';
 import { PredictionChips } from '../components/PredictionChips';
 import { SentenceBar } from '../components/SentenceBar';
 import { api } from '../lib/api';
@@ -32,6 +32,7 @@ export const Translate: React.FC<TranslateProps> = ({ signs, settings, t }) => {
   const [wsConnected, setWsConnected] = useState(false);
   const [cameraActive, setCameraActive] = useState(true);
   const [frameState, setFrameState] = useState<TranslateFrameResponse | null>(null);
+  const [showNoHandsHint, setShowNoHandsHint] = useState(false);
   const [sentence, setSentence] = useState<SentenceState>({
     mode: settings.input_mode,
     words: [],
@@ -45,14 +46,61 @@ export const Translate: React.FC<TranslateProps> = ({ signs, settings, t }) => {
   const [notice, setNotice] = useState<string | null>(null);
 
   const socketRef = useRef<ReconnectingSocket<TranslateFrameResponse> | null>(null);
+  const cameraRef = useRef<CameraHandle | null>(null);
+  const diagRef = useRef<HTMLDivElement | null>(null);
+  const confBarRef = useRef<HTMLDivElement | null>(null);
+  const confTextRef = useRef<HTMLSpanElement | null>(null);
+  const inFlightRef = useRef<number>(0);
+  const noHandsSinceRef = useRef<number | null>(null);
+  const lastUiKeyRef = useRef<string>('');
+  const fpsTimestampsRef = useRef<number[]>([]);
 
   useEffect(() => {
     api.getSentence().then(setSentence).catch(() => {});
     const sock = new ReconnectingSocket<TranslateFrameResponse>(
       '/ws/translate',
       (msg) => {
-        setFrameState(msg);
-        if (msg.sentence) setSentence(msg.sentence);
+        inFlightRef.current = 0;
+
+        // Draw landmarks directly on canvas via ref (zero React re-render)
+        cameraRef.current?.drawLandmarks(msg.landmarks || []);
+
+        // Track FPS & update diagnostics DOM directly
+        const now = performance.now();
+        const times = fpsTimestampsRef.current;
+        times.push(now);
+        while (times.length > 0 && now - times[0] > 1000) times.shift();
+        const fps = times.length;
+
+        const hasHands = (msg.landmarks?.length ?? 0) > 0;
+        if (msg.status === 'no_hands') {
+          if (noHandsSinceRef.current === null) noHandsSinceRef.current = now;
+          if (now - noHandsSinceRef.current >= 2000) {
+            setShowNoHandsHint(true);
+          }
+        } else {
+          noHandsSinceRef.current = null;
+          setShowNoHandsHint(false);
+        }
+
+        if (diagRef.current) {
+          const fill = msg.buffer_fill ?? 0;
+          diagRef.current.textContent = `Hand: ${hasHands ? 'Found' : 'Not found'} · ${fps} FPS · ${msg.latency_ms} ms · buffer ${fill}/30`;
+        }
+
+        const pct = Math.round((msg.confidence ?? 0) * 100);
+        if (confBarRef.current) confBarRef.current.style.width = `${pct}%`;
+        if (confTextRef.current) confTextRef.current.textContent = `Confidence ${pct}%`;
+
+        // Only trigger React state update when status/label/top3/sentence changes
+        const uiKey = `${msg.status}|${msg.label}|${msg.accepted}|${msg.sentence?.text}|${msg.sentence?.pending_word}|${msg.top3?.[0]?.id}`;
+        if (uiKey !== lastUiKeyRef.current) {
+          lastUiKeyRef.current = uiKey;
+          setFrameState(msg);
+        }
+        if (msg.sentence && (msg.accepted || msg.sentence.text !== sentence.text)) {
+          setSentence(msg.sentence);
+        }
       },
       setWsConnected
     );
@@ -76,11 +124,15 @@ export const Translate: React.FC<TranslateProps> = ({ signs, settings, t }) => {
 
   const handleFrame = useCallback(
     (b64: string) => {
-      socketRef.current?.send({
+      const now = performance.now();
+      // Drop stale frames if previous frame is still in flight (< 1500ms)
+      if (inFlightRef.current && now - inFlightRef.current < 1500) return;
+      const sent = socketRef.current?.send({
         image: b64,
         mirrored: true,
         confidence_threshold: settings.confidence_threshold,
       });
+      if (sent) inFlightRef.current = now;
     },
     [settings.confidence_threshold]
   );
@@ -167,6 +219,9 @@ export const Translate: React.FC<TranslateProps> = ({ signs, settings, t }) => {
 
   const statusPill = (() => {
     if (!wsConnected) return { text: 'Backend offline', tone: 'muted' as const };
+    if (frameState?.status === 'landmarker_missing') {
+      return { text: 'Setup required', tone: 'warn' as const };
+    }
     if (!frameState || frameState.status === 'buffering' || frameState.status === 'idle') {
       return { text: 'Listening', tone: 'live' as const };
     }
@@ -203,13 +258,33 @@ export const Translate: React.FC<TranslateProps> = ({ signs, settings, t }) => {
         {/* Left: Camera + Confidence Bar */}
         <div className="lg:col-span-6 flex flex-col gap-3">
           <Camera
+            ref={cameraRef}
             active={cameraActive}
             cameraId={settings.camera_id}
             showLandmarks={settings.landmark_overlay}
-            landmarks={frameState?.landmarks || []}
             statusPill={statusPill}
             onFrame={handleFrame}
           />
+          <div
+            ref={diagRef}
+            className="text-xs font-mono px-2"
+            style={{ color: 'var(--sb-muted)' }}
+          >
+            Hand: Not found · 0 FPS · 0 ms · buffer 0/30
+          </div>
+          {showNoHandsHint && wsConnected && (
+            <div
+              className="p-3 rounded-xl border text-xs font-medium"
+              style={{
+                borderColor: 'var(--sb-primary)',
+                backgroundColor: 'var(--sb-primary-soft)',
+                color: 'var(--sb-text)',
+              }}
+            >
+              Face a bright light (not behind you), keep your whole hand + wrist in frame, about 40–70 cm away, hold
+              still for 2 seconds.
+            </div>
+          )}
           {!wsConnected && (
             <div
               className="p-3 rounded-xl border text-xs font-medium"
@@ -226,11 +301,12 @@ export const Translate: React.FC<TranslateProps> = ({ signs, settings, t }) => {
           )}
           <div className="sb-card p-3.5 flex flex-col gap-2">
             <div className="flex items-center justify-between text-xs font-medium" style={{ color: 'var(--sb-muted)' }}>
-              <span>Confidence {confPct}%</span>
-              <span>{frameState ? `${frameState.latency_ms} ms` : 'Waiting for frames'}</span>
+              <span ref={confTextRef}>Confidence {confPct}%</span>
+              <span>Threshold {Math.round(settings.confidence_threshold * 100)}%</span>
             </div>
             <div className="h-2.5 w-full rounded-full overflow-hidden" style={{ backgroundColor: 'var(--sb-border)' }}>
               <div
+                ref={confBarRef}
                 className="h-full rounded-full sb-transition"
                 style={{
                   width: `${confPct}%`,

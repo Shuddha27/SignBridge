@@ -24,6 +24,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "speech_rate": 175,
     "input_mode": "confirm",
     "confidence_threshold": 0.80,
+    "detection_confidence": 0.35,
     "landmark_overlay": True,
     "dark_mode": False,
     "text_size": "normal",

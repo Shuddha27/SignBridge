@@ -7,8 +7,9 @@ recognition:
   confidence_threshold: 0.80
   stability_windows: 5
   cooldown_seconds: 1.0
-  min_hand_detection_confidence: 0.5
-  min_tracking_confidence: 0.5
+  min_hand_detection_confidence: 0.35
+  min_hand_presence_confidence: 0.35
+  min_tracking_confidence: 0.50
   max_missing_hand_ratio: 0.30
   include_velocity: false
 
@@ -20,7 +21,7 @@ languages:
 
 paths:
   hand_landmarker_task: "models/hand_landmarker.task"
-  active_bundle_dir: "models/bundles/v0.1.0"
+  active_bundle_dir: "models/bundles/v0.2.0"
   vocabulary_json: "data/vocabulary.json"
   landmarks_dir: "data/landmarks"
   references_dir: "data/references"

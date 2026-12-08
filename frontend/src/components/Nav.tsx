@@ -4,19 +4,17 @@ import { BookOpen, Clock, Hand, Home, MessageSquareText, Moon, Settings, Sun } f
 export type NavRoute = 'home' | 'translate' | 'speech' | 'learn' | 'history' | 'settings';
 
 export function BrandLogo({ size = 32, showText = true }: { size?: number; showText?: boolean }) {
-  const [srcIdx, setSrcIdx] = useState(0);
-  const sources = ['/logo.png', '/logo.jpg'];
-  const imgFailed = srcIdx >= sources.length;
+  const [imgFailed, setImgFailed] = useState(false);
 
   return (
     <div className="flex items-center gap-2.5">
       {!imgFailed ? (
         <img
-          src={sources[srcIdx]}
+          src="/logo.jpg"
           alt="SignBridge"
           width={size}
           height={size}
-          onError={() => setSrcIdx((i) => i + 1)}
+          onError={() => setImgFailed(true)}
           className="rounded-xl object-cover shrink-0"
           style={{ width: size, height: size }}
         />

@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, Award, CheckCircle2, FlipHorizontal, Sparkles } from 'lucide-react';
-import { Camera } from '../components/Camera';
+import { Camera, type CameraHandle } from '../components/Camera';
 import { ScoreRing } from '../components/ScoreRing';
 import { api } from '../lib/api';
 import type { AppSettings, LearnProgress, LearnScore, SignItem } from '../lib/types';
@@ -11,6 +11,7 @@ type LessonStep = 'watch' | 'practise' | 'quiz' | 'mastered';
 interface LessonProps {
   sign: SignItem;
   allSigns: SignItem[];
+  trained: boolean;
   progress: LearnProgress | null;
   settings: AppSettings;
   onProgressUpdate: (p: LearnProgress) => void;
@@ -20,6 +21,7 @@ interface LessonProps {
 export const Lesson: React.FC<LessonProps> = ({
   sign,
   allSigns,
+  trained,
   progress,
   settings,
   onProgressUpdate,
@@ -30,10 +32,11 @@ export const Lesson: React.FC<LessonProps> = ({
   const [demoSpeed, setDemoSpeed] = useState<0.5 | 1>(1);
 
   // Practise / Camera Quiz state
-  const [landmarks, setLandmarks] = useState<number[][][]>([]);
   const [framesCount, setFramesCount] = useState(0);
   const [liveScore, setLiveScore] = useState<LearnScore | null>(null);
   const [attemptRecorded, setAttemptRecorded] = useState(false);
+
+  const lessonCamRef = useRef<CameraHandle | null>(null);
 
   // Quiz state
   const [quizType, setQuizType] = useState<'camera' | 'mcq'>('mcq');
@@ -62,7 +65,7 @@ export const Lesson: React.FC<LessonProps> = ({
       frames_collected: number;
       score: LearnScore | null;
     }>(`/ws/learn/${sign.id}`, (msg) => {
-      setLandmarks(msg.landmarks || []);
+      lessonCamRef.current?.drawLandmarks(msg.landmarks || []);
       setFramesCount(msg.frames_collected || 0);
       if (msg.score) setLiveScore(msg.score);
     });
@@ -269,14 +272,31 @@ export const Lesson: React.FC<LessonProps> = ({
 
       {/* Step 2: Practise */}
       {step === 'practise' && (
+        !trained ? (
+          <div className="sb-card p-6 text-center flex flex-col items-center gap-3">
+            <h2 className="text-lg font-bold">Not trained yet</h2>
+            <p className="text-sm max-w-md" style={{ color: 'var(--sb-muted)' }}>
+              “{sign.label}” has no real trained reference model yet, so live camera scoring is disabled. You can still
+              watch the demo or contribute takes in Record Mode.
+            </p>
+            <button
+              type="button"
+              onClick={() => setStep('watch')}
+              className="px-4 py-2 rounded-xl text-sm font-semibold text-white"
+              style={{ backgroundColor: 'var(--sb-primary)' }}
+            >
+              Back to Watch
+            </button>
+          </div>
+        ) : (
         <div className="sb-card p-5 grid grid-cols-1 md:grid-cols-12 gap-5 items-center">
           <div className="md:col-span-7">
             <Camera
+              ref={lessonCamRef}
               active
               cameraId={settings.camera_id}
               mirrored={mirrored}
               showLandmarks
-              landmarks={landmarks}
               onFrame={handleFrame}
               statusPill={{
                 text: framesCount < 30 ? `Collecting window ${framesCount}/30` : 'Scoring live',
@@ -348,6 +368,7 @@ export const Lesson: React.FC<LessonProps> = ({
             )}
           </div>
         </div>
+        )
       )}
 
       {/* Step 3: Quiz */}
@@ -372,17 +393,18 @@ export const Lesson: React.FC<LessonProps> = ({
               </button>
               <button
                 type="button"
+                disabled={!trained}
                 onClick={() => {
                   setQuizFeedback(null);
                   setQuizType('camera');
                 }}
-                className="px-3 py-1.5 rounded-xl border text-xs font-semibold"
+                className="px-3 py-1.5 rounded-xl border text-xs font-semibold disabled:opacity-40"
                 style={{
                   backgroundColor: quizType === 'camera' ? 'var(--sb-primary-soft)' : 'var(--sb-bg)',
                   borderColor: quizType === 'camera' ? 'var(--sb-primary)' : 'var(--sb-border)',
                 }}
               >
-                Type B: Sign on Camera
+                Type B: Sign on Camera {!trained ? '(Not trained yet)' : ''}
               </button>
             </div>
           </div>
@@ -413,11 +435,11 @@ export const Lesson: React.FC<LessonProps> = ({
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-5 items-center">
               <Camera
+                ref={lessonCamRef}
                 active
                 cameraId={settings.camera_id}
                 mirrored={mirrored}
                 showLandmarks
-                landmarks={landmarks}
                 onFrame={handleFrame}
               />
               <div className="flex flex-col gap-3">

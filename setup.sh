@@ -51,10 +51,11 @@ if command -v sha256sum >/dev/null 2>&1; then
   echo "hand_landmarker.task SHA-256: $(sha256sum "$TASK_FILE" | awk '{print $1}')"
 fi
 
-# 4. Bootstrap baseline model if none exists yet
-if [ ! -f "$MODEL_DIR/bundles/v0.1.0/model.pkl" ]; then
-  echo "Bootstrapping initial baseline model for Phase 1 + 25 signs..."
-  python tools/train.py --bootstrap-if-missing
+# 4. Check for trained model bundle (no synthetic bootstrap)
+if [ ! -f "$MODEL_DIR/bundles/v0.2.0/model.pkl" ]; then
+  echo "NOTE: No trained model bundle at $MODEL_DIR/bundles/v0.2.0/model.pkl."
+  echo "Download INCLUDE category ZIPs (Zenodo 4010759) into backend/data/include_cache/,"
+  echo "then run: python tools/collect.py && python tools/train.py"
 fi
 
 # 5. Install frontend dependencies

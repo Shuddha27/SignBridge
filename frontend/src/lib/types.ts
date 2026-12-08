@@ -109,6 +109,7 @@ export interface AppSettings {
   speech_rate: number;
   input_mode: InputMode;
   confidence_threshold: number;
+  detection_confidence: number;
   landmark_overlay: boolean;
   dark_mode: boolean;
   text_size: TextSize;

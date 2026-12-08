@@ -29,8 +29,12 @@ export const api = {
       status: string;
       model_loaded: boolean;
       model_type: string | null;
+      model_version: string | null;
       landmarker_loaded: boolean;
       tts_available: boolean;
+      classes: string[];
+      trained_signs: string[];
+      overall_accuracy: number | null;
       warnings: string[];
     }>('/api/health'),
 

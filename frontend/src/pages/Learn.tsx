@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Award, CheckCircle2, Flame, Sparkles, Video } from 'lucide-react';
-import { Camera } from '../components/Camera';
+import { Camera, type CameraHandle } from '../components/Camera';
 import { SignCard } from '../components/SignCard';
 import { api } from '../lib/api';
 import type { AppSettings, LearnProgress, SignItem } from '../lib/types';
@@ -9,22 +9,23 @@ import { ReconnectingSocket } from '../lib/ws';
 interface LearnProps {
   signs: SignItem[];
   categories: string[];
+  trainedSigns: string[];
   progress: LearnProgress | null;
   settings: AppSettings;
   onOpenLesson: (signId: string) => void;
 }
 
-export const Learn: React.FC<LearnProps> = ({ signs, categories, progress, settings, onOpenLesson }) => {
+export const Learn: React.FC<LearnProps> = ({ signs, categories, trainedSigns, progress, settings, onOpenLesson }) => {
   const [showRecord, setShowRecord] = useState(false);
   const [recSignId, setRecSignId] = useState(signs[0]?.id || 'hello');
   const [signerId, setSignerId] = useState('local_signer');
   const [consent, setConsent] = useState(false);
   const [recording, setRecording] = useState(false);
   const [capturedFrames, setCapturedFrames] = useState<number[][]>([]);
-  const [landmarks, setLandmarks] = useState<number[][][]>([]);
   const [savedMsg, setSavedMsg] = useState<string | null>(null);
   const [retraining, setRetraining] = useState(false);
 
+  const recCamRef = useRef<CameraHandle | null>(null);
   const recSockRef = useRef<ReconnectingSocket<{ has_hands: boolean; landmarks: number[][][]; frame_126: number[] }> | null>(null);
   const recordingRef = useRef(recording);
   recordingRef.current = recording;
@@ -34,7 +35,7 @@ export const Learn: React.FC<LearnProps> = ({ signs, categories, progress, setti
     const sock = new ReconnectingSocket<{ has_hands: boolean; landmarks: number[][][]; frame_126: number[] }>(
       '/ws/record',
       (msg) => {
-        setLandmarks(msg.landmarks || []);
+        recCamRef.current?.drawLandmarks(msg.landmarks || []);
         if (recordingRef.current && msg.frame_126) {
           setCapturedFrames((prev) => {
             if (prev.length >= 30) {
@@ -139,10 +140,10 @@ export const Learn: React.FC<LearnProps> = ({ signs, categories, progress, setti
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <Camera
+              ref={recCamRef}
               active={showRecord}
               cameraId={settings.camera_id}
               showLandmarks
-              landmarks={landmarks}
               onFrame={handleRecFrame}
               statusPill={{
                 text: recording ? `Recording ${capturedFrames.length}/30` : `${capturedFrames.length}/30 frames ready`,
@@ -264,6 +265,7 @@ export const Learn: React.FC<LearnProps> = ({ signs, categories, progress, setti
                     key={sign.id}
                     sign={sign}
                     progress={progress?.signs?.[sign.id]}
+                    trained={trainedSigns.includes(sign.id)}
                     locked={locked}
                     onClick={() => onOpenLesson(sign.id)}
                   />
