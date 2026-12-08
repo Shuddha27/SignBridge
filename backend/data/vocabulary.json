@@ -1,0 +1,464 @@
+{
+  "version": "1.0.0",
+  "reference_authority": "ISLRTC (Indian Sign Language Research and Training Centre, New Delhi, 3rd ed. Feb 2021)",
+  "categories": [
+    "Greetings and courtesy",
+    "Responses and urgency",
+    "Pronouns, verbs, questions",
+    "Everyday needs",
+    "Health and places",
+    "People"
+  ],
+  "signs": [
+    {
+      "id": "hello",
+      "label": "Hello",
+      "label_hi": "नमस्ते",
+      "category": "Greetings and courtesy",
+      "phase": 1,
+      "type": "dynamic",
+      "hands": 1,
+      "validation_status": "islrtc_reference_pending_reviewer_signoff",
+      "learn_gif": "/learn/hello.gif",
+      "sign_gif": "/signs/hello.gif",
+      "breakdown": {
+        "handshape": "Flat open palm with fingers together and thumb relaxed.",
+        "movement": "Raise hand beside the forehead and wave gently outward twice.",
+        "location": "Right side of forehead / temple level.",
+        "hands_note": "One-handed (dominant hand)."
+      }
+    },
+    {
+      "id": "goodbye",
+      "label": "Goodbye",
+      "label_hi": "अलविदा",
+      "category": "Greetings and courtesy",
+      "phase": 2,
+      "type": "dynamic",
+      "hands": 1,
+      "validation_status": "islrtc_reference_pending_reviewer_signoff",
+      "learn_gif": "/learn/goodbye.gif",
+      "sign_gif": "/signs/goodbye.gif",
+      "breakdown": {
+        "handshape": "Open palm facing outward.",
+        "movement": "Fold fingers down toward the palm and open repeatedly.",
+        "location": "Upper chest / shoulder height in front of body.",
+        "hands_note": "One-handed (dominant hand)."
+      }
+    },
+    {
+      "id": "thank_you",
+      "label": "Thank You",
+      "label_hi": "धन्यवाद",
+      "category": "Greetings and courtesy",
+      "phase": 1,
+      "type": "dynamic",
+      "hands": 1,
+      "validation_status": "islrtc_reference_pending_reviewer_signoff",
+      "learn_gif": "/learn/thank_you.gif",
+      "sign_gif": "/signs/thank_you.gif",
+      "breakdown": {
+        "handshape": "Flat hand, fingers extended and together.",
+        "movement": "Touch fingertips lightly near the chin and move forward toward the listener.",
+        "location": "Starts at chin, moves forward to chest level.",
+        "hands_note": "One-handed (dominant hand)."
+      }
+    },
+    {
+      "id": "please",
+      "label": "Please",
+      "label_hi": "कृपया",
+      "category": "Greetings and courtesy",
+      "phase": 2,
+      "type": "dynamic",
+      "hands": 1,
+      "validation_status": "islrtc_reference_pending_reviewer_signoff",
+      "learn_gif": "/learn/please.gif",
+      "sign_gif": "/signs/please.gif",
+      "breakdown": {
+        "handshape": "Flat open palm.",
+        "movement": "Move palm in a slow, gentle circle over the centre of the chest.",
+        "location": "Centre of chest.",
+        "hands_note": "One-handed (dominant hand)."
+      }
+    },
+    {
+      "id": "sorry",
+      "label": "Sorry",
+      "label_hi": "माफ़ कीजिए",
+      "category": "Greetings and courtesy",
+      "phase": 2,
+      "type": "dynamic",
+      "hands": 1,
+      "validation_status": "islrtc_reference_pending_reviewer_signoff",
+      "learn_gif": "/learn/sorry.gif",
+      "sign_gif": "/signs/sorry.gif",
+      "breakdown": {
+        "handshape": "Closed fist with thumb resting over fingers.",
+        "movement": "Rub fist in a small circular motion over the chest.",
+        "location": "Centre of chest.",
+        "hands_note": "One-handed (dominant hand)."
+      }
+    },
+    {
+      "id": "yes",
+      "label": "Yes",
+      "label_hi": "हाँ",
+      "category": "Responses and urgency",
+      "phase": 1,
+      "type": "dynamic",
+      "hands": 1,
+      "validation_status": "islrtc_reference_pending_reviewer_signoff",
+      "learn_gif": "/learn/yes.gif",
+      "sign_gif": "/signs/yes.gif",
+      "breakdown": {
+        "handshape": "Closed fist.",
+        "movement": "Nod the fist up and down from the wrist twice.",
+        "location": "Shoulder height in front of body.",
+        "hands_note": "One-handed (dominant hand)."
+      }
+    },
+    {
+      "id": "no",
+      "label": "No",
+      "label_hi": "नहीं",
+      "category": "Responses and urgency",
+      "phase": 1,
+      "type": "dynamic",
+      "hands": 1,
+      "validation_status": "islrtc_reference_pending_reviewer_signoff",
+      "learn_gif": "/learn/no.gif",
+      "sign_gif": "/signs/no.gif",
+      "breakdown": {
+        "handshape": "Index finger extended, other fingers curled.",
+        "movement": "Shake index finger side-to-side clearly.",
+        "location": "Chest / shoulder height.",
+        "hands_note": "One-handed (dominant hand)."
+      }
+    },
+    {
+      "id": "help",
+      "label": "Help",
+      "label_hi": "मदद",
+      "category": "Responses and urgency",
+      "phase": 1,
+      "type": "dynamic",
+      "hands": 2,
+      "validation_status": "islrtc_reference_pending_reviewer_signoff",
+      "learn_gif": "/learn/help.gif",
+      "sign_gif": "/signs/help.gif",
+      "breakdown": {
+        "handshape": "Non-dominant palm flat facing up; dominant hand in thumbs-up fist.",
+        "movement": "Place dominant fist on non-dominant palm and lift both hands upward together.",
+        "location": "Mid-chest height in front of torso.",
+        "hands_note": "Two-handed."
+      }
+    },
+    {
+      "id": "emergency",
+      "label": "Emergency",
+      "label_hi": "आपातकाल",
+      "category": "Responses and urgency",
+      "phase": 2,
+      "type": "dynamic",
+      "hands": 2,
+      "validation_status": "islrtc_reference_pending_reviewer_signoff",
+      "learn_gif": "/learn/emergency.gif",
+      "sign_gif": "/signs/emergency.gif",
+      "breakdown": {
+        "handshape": "Both hands open, fingers spread.",
+        "movement": "Shake both hands briskly side-to-side in front of chest.",
+        "location": "Upper chest height.",
+        "hands_note": "Two-handed."
+      }
+    },
+    {
+      "id": "i",
+      "label": "I",
+      "label_hi": "मैं",
+      "category": "Pronouns, verbs, questions",
+      "phase": 1,
+      "type": "static",
+      "hands": 1,
+      "validation_status": "islrtc_reference_pending_reviewer_signoff",
+      "learn_gif": "/learn/i.gif",
+      "sign_gif": "/signs/i.gif",
+      "breakdown": {
+        "handshape": "Index finger extended, other fingers curled.",
+        "movement": "Tap or point steadily toward the centre of your own chest.",
+        "location": "Centre of chest.",
+        "hands_note": "One-handed (dominant hand)."
+      }
+    },
+    {
+      "id": "you",
+      "label": "You",
+      "label_hi": "आप / तुम",
+      "category": "Pronouns, verbs, questions",
+      "phase": 2,
+      "type": "static",
+      "hands": 1,
+      "validation_status": "islrtc_reference_pending_reviewer_signoff",
+      "learn_gif": "/learn/you.gif",
+      "sign_gif": "/signs/you.gif",
+      "breakdown": {
+        "handshape": "Index finger extended.",
+        "movement": "Point directly forward toward the person you are addressing.",
+        "location": "Chest height, extended forward.",
+        "hands_note": "One-handed (dominant hand)."
+      }
+    },
+    {
+      "id": "need",
+      "label": "Need",
+      "label_hi": "ज़रूरत",
+      "category": "Pronouns, verbs, questions",
+      "phase": 1,
+      "type": "dynamic",
+      "hands": 1,
+      "validation_status": "islrtc_reference_pending_reviewer_signoff",
+      "learn_gif": "/learn/need.gif",
+      "sign_gif": "/signs/need.gif",
+      "breakdown": {
+        "handshape": "Bent index finger (hook shape).",
+        "movement": "Bend wrist downward firmly once or twice.",
+        "location": "In front of chest.",
+        "hands_note": "One-handed (dominant hand)."
+      }
+    },
+    {
+      "id": "where",
+      "label": "Where",
+      "label_hi": "कहाँ",
+      "category": "Pronouns, verbs, questions",
+      "phase": 2,
+      "type": "dynamic",
+      "hands": 2,
+      "validation_status": "islrtc_reference_pending_reviewer_signoff",
+      "learn_gif": "/learn/where.gif",
+      "sign_gif": "/signs/where.gif",
+      "breakdown": {
+        "handshape": "Both palms open facing upward.",
+        "movement": "Rotate both hands slightly outward in a questioning shrug motion.",
+        "location": "Waist / chest height.",
+        "hands_note": "Two-handed."
+      }
+    },
+    {
+      "id": "what",
+      "label": "What",
+      "label_hi": "क्या",
+      "category": "Pronouns, verbs, questions",
+      "phase": 2,
+      "type": "dynamic",
+      "hands": 1,
+      "validation_status": "islrtc_reference_pending_reviewer_signoff",
+      "learn_gif": "/learn/what.gif",
+      "sign_gif": "/signs/what.gif",
+      "breakdown": {
+        "handshape": "Open palm facing up, fingers slightly curved.",
+        "movement": "Turn wrist gently side-to-side with a questioning expression.",
+        "location": "In front of chest.",
+        "hands_note": "One-handed (dominant hand)."
+      }
+    },
+    {
+      "id": "water",
+      "label": "Water",
+      "label_hi": "पानी",
+      "category": "Everyday needs",
+      "phase": 1,
+      "type": "dynamic",
+      "hands": 1,
+      "validation_status": "islrtc_reference_pending_reviewer_signoff",
+      "learn_gif": "/learn/water.gif",
+      "sign_gif": "/signs/water.gif",
+      "breakdown": {
+        "handshape": "Curved C-shape hand as if holding a cup.",
+        "movement": "Tilt hand toward the mouth twice as if drinking.",
+        "location": "Near mouth / chin.",
+        "hands_note": "One-handed (dominant hand)."
+      }
+    },
+    {
+      "id": "food",
+      "label": "Food",
+      "label_hi": "खाना",
+      "category": "Everyday needs",
+      "phase": 1,
+      "type": "dynamic",
+      "hands": 1,
+      "validation_status": "islrtc_reference_pending_reviewer_signoff",
+      "learn_gif": "/learn/food.gif",
+      "sign_gif": "/signs/food.gif",
+      "breakdown": {
+        "handshape": "Pinched fingertips (all fingers meeting thumb).",
+        "movement": "Bring pinched fingers toward the mouth twice.",
+        "location": "In front of mouth.",
+        "hands_note": "One-handed (dominant hand)."
+      }
+    },
+    {
+      "id": "medicine",
+      "label": "Medicine",
+      "label_hi": "दवा",
+      "category": "Everyday needs",
+      "phase": 1,
+      "type": "dynamic",
+      "hands": 2,
+      "validation_status": "islrtc_reference_pending_reviewer_signoff",
+      "learn_gif": "/learn/medicine.gif",
+      "sign_gif": "/signs/medicine.gif",
+      "breakdown": {
+        "handshape": "Non-dominant palm flat up; dominant middle finger extended.",
+        "movement": "Tap/twist dominant fingertip gently into the centre of the non-dominant palm.",
+        "location": "In front of chest.",
+        "hands_note": "Two-handed."
+      }
+    },
+    {
+      "id": "washroom",
+      "label": "Washroom",
+      "label_hi": "शौचालय",
+      "category": "Everyday needs",
+      "phase": 2,
+      "type": "dynamic",
+      "hands": 1,
+      "validation_status": "islrtc_reference_pending_reviewer_signoff",
+      "learn_gif": "/learn/washroom.gif",
+      "sign_gif": "/signs/washroom.gif",
+      "breakdown": {
+        "handshape": "Little finger extended (pinky up), other fingers closed.",
+        "movement": "Shake hand slightly side-to-side.",
+        "location": "Shoulder height.",
+        "hands_note": "One-handed (dominant hand)."
+      }
+    },
+    {
+      "id": "home",
+      "label": "Home",
+      "label_hi": "घर",
+      "category": "Everyday needs",
+      "phase": 2,
+      "type": "static",
+      "hands": 2,
+      "validation_status": "islrtc_reference_pending_reviewer_signoff",
+      "learn_gif": "/learn/home.gif",
+      "sign_gif": "/signs/home.gif",
+      "breakdown": {
+        "handshape": "Both hands flat, fingers together.",
+        "movement": "Join fingertips at an angle to form a peaked roof shape.",
+        "location": "In front of upper chest.",
+        "hands_note": "Two-handed."
+      }
+    },
+    {
+      "id": "doctor",
+      "label": "Doctor",
+      "label_hi": "डॉक्टर",
+      "category": "Health and places",
+      "phase": 1,
+      "type": "dynamic",
+      "hands": 2,
+      "validation_status": "islrtc_reference_pending_reviewer_signoff",
+      "learn_gif": "/learn/doctor.gif",
+      "sign_gif": "/signs/doctor.gif",
+      "breakdown": {
+        "handshape": "Non-dominant wrist facing up; dominant index and middle fingers together.",
+        "movement": "Tap dominant fingertips gently onto the inner non-dominant wrist (checking pulse).",
+        "location": "In front of chest.",
+        "hands_note": "Two-handed."
+      }
+    },
+    {
+      "id": "hospital",
+      "label": "Hospital",
+      "label_hi": "अस्पताल",
+      "category": "Health and places",
+      "phase": 2,
+      "type": "dynamic",
+      "hands": 2,
+      "validation_status": "islrtc_reference_pending_reviewer_signoff",
+      "learn_gif": "/learn/hospital.gif",
+      "sign_gif": "/signs/hospital.gif",
+      "breakdown": {
+        "handshape": "Both index fingers extended.",
+        "movement": "Cross both index fingers to form a plus (+) medical cross.",
+        "location": "Upper chest / shoulder height.",
+        "hands_note": "Two-handed."
+      }
+    },
+    {
+      "id": "pain",
+      "label": "Pain",
+      "label_hi": "दर्द",
+      "category": "Health and places",
+      "phase": 1,
+      "type": "dynamic",
+      "hands": 2,
+      "validation_status": "islrtc_reference_pending_reviewer_signoff",
+      "learn_gif": "/learn/pain.gif",
+      "sign_gif": "/signs/pain.gif",
+      "breakdown": {
+        "handshape": "Both index fingers extended pointing toward each other.",
+        "movement": "Jab index fingers slightly toward each other in short pulses.",
+        "location": "Near the area of discomfort or in front of chest.",
+        "hands_note": "Two-handed."
+      }
+    },
+    {
+      "id": "sick",
+      "label": "Sick",
+      "label_hi": "बीमार",
+      "category": "Health and places",
+      "phase": 2,
+      "type": "dynamic",
+      "hands": 1,
+      "validation_status": "islrtc_reference_pending_reviewer_signoff",
+      "learn_gif": "/learn/sick.gif",
+      "sign_gif": "/signs/sick.gif",
+      "breakdown": {
+        "handshape": "Open palm.",
+        "movement": "Place back or palm of hand gently against the forehead.",
+        "location": "Forehead.",
+        "hands_note": "One-handed (dominant hand)."
+      }
+    },
+    {
+      "id": "friend",
+      "label": "Friend",
+      "label_hi": "दोस्त",
+      "category": "People",
+      "phase": 2,
+      "type": "dynamic",
+      "hands": 2,
+      "validation_status": "islrtc_reference_pending_reviewer_signoff",
+      "learn_gif": "/learn/friend.gif",
+      "sign_gif": "/signs/friend.gif",
+      "breakdown": {
+        "handshape": "Both index fingers hooked.",
+        "movement": "Link hooked index fingers together, then flip and link again.",
+        "location": "Centre of chest.",
+        "hands_note": "Two-handed."
+      }
+    },
+    {
+      "id": "family",
+      "label": "Family",
+      "label_hi": "परिवार",
+      "category": "People",
+      "phase": 2,
+      "type": "dynamic",
+      "hands": 2,
+      "validation_status": "islrtc_reference_pending_reviewer_signoff",
+      "learn_gif": "/learn/family.gif",
+      "sign_gif": "/signs/family.gif",
+      "breakdown": {
+        "handshape": "Both hands curved in C-shapes.",
+        "movement": "Start with hands touching in front and sweep outward in a circle until pinkies meet.",
+        "location": "In front of chest.",
+        "hands_note": "Two-handed."
+      }
+    }
+  ]
+}

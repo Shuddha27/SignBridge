@@ -1,229 +1,538 @@
-"""SignBridge local Flask API server (bound to 127.0.0.1 only — SEC-01)."""
+"""SignBridge FastAPI backend: REST + WebSocket live inference (127.0.0.1:8000)."""
 
 from __future__ import annotations
 
 import base64
+import json
 import logging
+import os
 import time
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
-from typing import Optional
+from typing import Any, Optional
 
 import cv2
 import numpy as np
 import yaml
-from flask import Flask, jsonify, request
-from flask_cors import CORS
+from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
 
-from signbridge.classifier import ModelBundle
-from signbridge.db import SignBridgeDB
 from signbridge.features import FeatureConfig, SlidingWindowBuffer
 from signbridge.landmarks import HandLandmarkerWrapper
-from signbridge.stability import StabilityFilter
+from signbridge.learn import score_attempt
+from signbridge.model import IDLE_LABEL, ModelBundle, StabilityFilter
+from signbridge.sentence import InputMode, SentenceBuilder
+from signbridge.store import LocalStore
 from signbridge.tts import OfflineTTSService
+from tools.record import save_recorded_take
 
 BASE_DIR = Path(__file__).resolve().parent
-CONFIG_PATH = BASE_DIR / "config.yaml"
-
-with open(CONFIG_PATH, "r", encoding="utf-8") as f:
+with open(BASE_DIR / "config.yaml", "r", encoding="utf-8") as f:
     CFG = yaml.safe_load(f)
 
-# Rotating log without PII or video frames (FR-SYS-02)
 LOG_DIR = BASE_DIR / "logs"
 LOG_DIR.mkdir(exist_ok=True)
 handler = RotatingFileHandler(LOG_DIR / "signbridge.log", maxBytes=1_000_000, backupCount=3)
 logging.basicConfig(level=logging.INFO, handlers=[handler], format="%(asctime)s %(levelname)s %(message)s")
 logger = logging.getLogger("signbridge")
 
-app = Flask(__name__)
-CORS(app, origins=["http://127.0.0.1:5174", "http://localhost:5174"])
+app = FastAPI(title="SignBridge API", version="0.2.0")
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["http://127.0.0.1:5174", "http://localhost:5174", "http://127.0.0.1:8000"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 
-db = SignBridgeDB(BASE_DIR / CFG["paths"]["database"])
+store = LocalStore(BASE_DIR / CFG["paths"]["store_json"])
 tts = OfflineTTSService()
+sentence_builder = SentenceBuilder(mode=store.get_settings().get("input_mode", "confirm"))
 
-bundle: Optional[ModelBundle] = None
+VOCAB_PATH = BASE_DIR / CFG["paths"]["vocabulary_json"]
+LANDMARKS_DIR = BASE_DIR / CFG["paths"]["landmarks_dir"]
+REFERENCES_DIR = BASE_DIR / CFG["paths"]["references_dir"]
+BUNDLE_DIR = BASE_DIR / CFG["paths"]["active_bundle_dir"]
+TASK_PATH = BASE_DIR / CFG["paths"]["hand_landmarker_task"]
+
 landmarker: Optional[HandLandmarkerWrapper] = None
-window_buffer: Optional[SlidingWindowBuffer] = None
-stability: Optional[StabilityFilter] = None
+bundle: Optional[ModelBundle] = None
+startup_warnings: list[str] = []
 
 
-def startup_self_check() -> list[str]:
-    """Verify model files, bundle, and DB at startup (FR-SYS-04)."""
-    global bundle, landmarker, window_buffer, stability
-    warnings: list[str] = []
+def _load_vocab() -> dict[str, Any]:
+    with open(VOCAB_PATH, "r", encoding="utf-8") as f:
+        return json.load(f)
 
-    rec_cfg = CFG["recognition"]
-    stability = StabilityFilter(
-        confidence_threshold=rec_cfg["confidence_threshold"],
-        stability_windows=rec_cfg["stability_windows"],
-        cooldown_seconds=rec_cfg["cooldown_seconds"],
-    )
 
-    task_path = BASE_DIR / CFG["paths"]["hand_landmarker_task"]
-    if task_path.exists():
+def _startup() -> None:
+    global landmarker, bundle
+    rec = CFG["recognition"]
+
+    if TASK_PATH.exists():
         landmarker = HandLandmarkerWrapper(
-            model_path=task_path,
-            running_mode="LIVE_STREAM",
-            min_detection_confidence=rec_cfg["min_hand_detection_confidence"],
-            min_tracking_confidence=rec_cfg["min_tracking_confidence"],
+            model_path=TASK_PATH,
+            running_mode="IMAGE",
+            min_detection_confidence=rec["min_hand_detection_confidence"],
+            min_tracking_confidence=rec["min_tracking_confidence"],
         )
     else:
-        warnings.append(f"Missing MediaPipe model: {task_path}")
+        msg = f"Missing MediaPipe model: {TASK_PATH}. Run setup.sh / setup.bat."
+        startup_warnings.append(msg)
+        logger.warning(msg)
 
-    bundle_dir = BASE_DIR / CFG["paths"]["active_bundle_dir"]
-    if (bundle_dir / "model.pkl").exists():
-        bundle = ModelBundle.load(bundle_dir)
-        window_buffer = SlidingWindowBuffer(bundle.feature_config)
+    if not (BUNDLE_DIR / "model.pkl").exists():
+        try:
+            from tools.train import bootstrap_landmarks, train_and_select
+
+            bootstrap_landmarks(VOCAB_PATH, LANDMARKS_DIR, REFERENCES_DIR)
+            feat_cfg = FeatureConfig(
+                window_size=rec["window_size"],
+                include_velocity=rec.get("include_velocity", False),
+                max_missing_hand_ratio=rec["max_missing_hand_ratio"],
+            )
+            bundle = train_and_select(
+                landmarks_dir=LANDMARKS_DIR,
+                bundle_dir=BUNDLE_DIR,
+                log_path=BASE_DIR / CFG["paths"]["training_log"],
+                feat_cfg=feat_cfg,
+                vocab_path=VOCAB_PATH,
+            )
+        except Exception as exc:
+            msg = f"Model bootstrap failed: {exc}"
+            startup_warnings.append(msg)
+            logger.warning(msg)
     else:
-        window_buffer = SlidingWindowBuffer(FeatureConfig(window_size=rec_cfg["window_size"]))
-        warnings.append(f"No trained model bundle found at {bundle_dir}; run tools/train.py first.")
-
-    for w in warnings:
-        logger.warning(w)
-    return warnings
+        bundle = ModelBundle.load(BUNDLE_DIR)
 
 
-startup_warnings = startup_self_check()
+_startup()
 
 
-@app.errorhandler(Exception)
-def handle_exception(err):
-    """Handle runtime errors gracefully without exposing stack traces (FR-SYS-01)."""
-    logger.error("Unhandled error: %s", type(err).__name__)
-    return jsonify({"error": "An internal error occurred. Check local logs for details."}), 500
+def _decode_frame(image_b64: str) -> Optional[np.ndarray]:
+    if "," in image_b64:
+        image_b64 = image_b64.split(",", 1)[1]
+    raw = base64.b64decode(image_b64)
+    arr = np.frombuffer(raw, dtype=np.uint8)
+    return cv2.imdecode(arr, cv2.IMREAD_COLOR)
 
 
+# --- Pydantic models ---
+class SentenceAction(BaseModel):
+    action: str
+    word: Optional[str] = None
+    index: Optional[int] = None
+    mode: Optional[InputMode] = None
+
+
+class SpeakRequest(BaseModel):
+    text: str
+    rate: Optional[int] = None
+    voice_id: Optional[str] = None
+
+
+class LearnEventRequest(BaseModel):
+    sign_id: str
+    kind: str  # "practice" | "quiz"
+    score: int
+    passed: bool
+
+
+class RecordSaveRequest(BaseModel):
+    sign_id: str
+    signer_id: str = "local"
+    consent_granted: bool
+    frames: list[list[float]]
+
+
+class HistoryCreateRequest(BaseModel):
+    sentences: list[str]
+    signs_used: list[str]
+    entries: list[dict[str, Any]]
+
+
+# --- REST endpoints ---
 @app.get("/api/health")
-def health():
-    return jsonify({
+def health() -> dict[str, Any]:
+    return {
         "status": "ok",
         "model_loaded": bundle is not None,
+        "model_type": bundle.model_type if bundle else None,
         "landmarker_loaded": landmarker is not None,
-        "model_version": bundle.version if bundle else "none",
-        "vocab_size": len(bundle.label_map) if bundle else 25,
         "tts_available": tts.available,
+        "classes": bundle.classes if bundle else [],
         "warnings": startup_warnings,
-    })
+    }
 
 
-@app.post("/api/frame")
-def process_frame():
-    if landmarker is None or bundle is None or window_buffer is None or stability is None:
-        return jsonify({
-            "label": "Idle",
-            "confidence": 0.0,
-            "top3": [],
-            "accepted": False,
-            "idle": True,
-            "notice": "Model or hand_landmarker.task not loaded yet.",
-        })
-
-    payload = request.get_json(silent=True) or {}
-    frame_b64 = payload.get("frame", "")
-    if "," in frame_b64:
-        frame_b64 = frame_b64.split(",", 1)[1]
-    if not frame_b64:
-        return jsonify({"error": "Missing frame payload"}), 400
-
-    raw = base64.b64decode(frame_b64)
-    arr = np.frombuffer(raw, dtype=np.uint8)
-    bgr = cv2.imdecode(arr, cv2.IMREAD_COLOR)
-    if bgr is None:
-        return jsonify({"error": "Invalid image frame"}), 400
-
-    det = landmarker.detect_live_async(bgr)
-    if det is None or not det.has_hands:
-        window_buffer.push(None, None)
-        return jsonify({"label": "Idle", "confidence": 0.0, "top3": [], "accepted": False, "idle": True})
-
-    window_buffer.push(det.left_hand, det.right_hand)
-    vec = window_buffer.get_feature_vector()
-    if vec is None:
-        return jsonify({"label": "Idle", "confidence": 0.0, "top3": [], "accepted": False, "idle": True})
-
-    top_label, top_conf, top3 = bundle.predict_top_k(vec, k=3)
-    decision = stability.update(top_label, top_conf)
-    return jsonify({
-        "label": decision.label,
-        "confidence": decision.confidence,
-        "top3": top3,
-        "accepted": decision.accepted,
-        "idle": decision.is_idle,
-    })
+@app.get("/api/vocabulary")
+def get_vocabulary() -> dict[str, Any]:
+    return _load_vocab()
 
 
-@app.post("/api/speak")
-def api_speak():
-    payload = request.get_json(silent=True) or {}
-    text = str(payload.get("text", "")).strip()
-    if not text:
-        return jsonify({"error": "Empty text"}), 400
-    started = tts.speak(text)
-    return jsonify({"spoken": started})
+@app.get("/api/sentence")
+def get_sentence() -> dict[str, Any]:
+    return sentence_builder.to_dict()
 
 
-@app.post("/api/stop")
-def api_stop():
+@app.post("/api/sentence/action")
+def sentence_action(req: SentenceAction) -> dict[str, Any]:
+    act = req.action
+    if act == "confirm":
+        sentence_builder.confirm(req.word)
+    elif act == "dismiss":
+        sentence_builder.dismiss_pending()
+    elif act == "delete_last":
+        sentence_builder.delete_last()
+    elif act == "clear":
+        sentence_builder.clear()
+    elif act == "undo":
+        sentence_builder.undo()
+    elif act == "replace" and req.index is not None and req.word:
+        sentence_builder.replace(req.index, req.word)
+    elif act == "set_mode" and req.mode:
+        sentence_builder.set_mode(req.mode)
+        store.update_settings({"input_mode": req.mode})
+    else:
+        raise HTTPException(status_code=400, detail=f"Unsupported sentence action: {act}")
+    return sentence_builder.to_dict()
+
+
+@app.get("/api/tts/voices")
+def tts_voices() -> dict[str, Any]:
+    return {"available": tts.available, "voices": tts.list_voices()}
+
+
+@app.post("/api/tts/speak")
+def tts_speak(req: SpeakRequest) -> dict[str, Any]:
+    settings = store.get_settings()
+    rate = req.rate or int(settings.get("speech_rate", 175))
+    voice_id = req.voice_id if req.voice_id is not None else (settings.get("voice_id") or None)
+    ok = tts.speak(req.text, rate=rate, voice_id=voice_id)
+    return {"spoken": ok, "tts_available": tts.available}
+
+
+@app.post("/api/tts/stop")
+def tts_stop() -> dict[str, Any]:
     tts.stop()
-    return jsonify({"stopped": True})
+    return {"stopped": True}
 
 
-@app.post("/api/feedback")
-def api_feedback():
-    payload = request.get_json(silent=True) or {}
-    db.add_feedback(
-        predicted_label=str(payload.get("predictedLabel", "")),
-        corrected_label=str(payload.get("correctedLabel", "")),
-        confidence=float(payload.get("confidence", 0.0)),
-        model_version=bundle.version if bundle else "none",
+@app.get("/api/learn/progress")
+def learn_progress() -> dict[str, Any]:
+    return store.get_learn_progress()
+
+
+@app.post("/api/learn/event")
+def learn_event(req: LearnEventRequest) -> dict[str, Any]:
+    if req.kind not in ("practice", "quiz"):
+        raise HTTPException(status_code=400, detail="kind must be 'practice' or 'quiz'")
+    return store.record_learn_event(req.sign_id, req.kind, req.score, req.passed)
+
+
+@app.post("/api/record/save")
+def record_save(req: RecordSaveRequest) -> dict[str, Any]:
+    try:
+        saved_path = save_recorded_take(
+            sequence=np.array(req.frames, dtype=np.float32),
+            sign_id=req.sign_id,
+            signer_id=req.signer_id,
+            consent_granted=req.consent_granted,
+            landmarks_dir=LANDMARKS_DIR,
+        )
+        return {"saved": True, "file": saved_path.name, "shape": [30, 126]}
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.get("/api/history")
+def list_history() -> dict[str, Any]:
+    return {"sessions": store.list_history()}
+
+
+@app.post("/api/history")
+def create_history(req: HistoryCreateRequest) -> dict[str, Any]:
+    session = store.add_history_session(req.sentences, req.signs_used, req.entries)
+    return {"session": session}
+
+
+@app.delete("/api/history/{session_id}")
+def delete_history_item(session_id: str) -> dict[str, Any]:
+    return {"deleted": store.delete_history_session(session_id)}
+
+
+@app.delete("/api/history")
+def clear_history() -> dict[str, Any]:
+    store.clear_history()
+    return {"cleared": True}
+
+
+@app.get("/api/settings")
+def get_settings() -> dict[str, Any]:
+    return store.get_settings()
+
+
+@app.patch("/api/settings")
+def update_settings(patch: dict[str, Any]) -> dict[str, Any]:
+    updated = store.update_settings(patch)
+    if "input_mode" in updated:
+        sentence_builder.set_mode(updated["input_mode"])
+    return updated
+
+
+@app.get("/api/data/export")
+def export_data() -> dict[str, Any]:
+    return store.export_all()
+
+
+@app.delete("/api/data/reset")
+def reset_data() -> dict[str, Any]:
+    sentence_builder.clear()
+    return store.reset_all()
+
+
+@app.post("/api/model/retrain")
+def retrain_model() -> dict[str, Any]:
+    """Retrain the baseline classifier on all local landmark .npy files and hot-reload."""
+    global bundle
+    from tools.train import train_and_select
+
+    rec = CFG["recognition"]
+    feat_cfg = FeatureConfig(
+        window_size=rec["window_size"],
+        include_velocity=rec.get("include_velocity", False),
+        max_missing_hand_ratio=rec["max_missing_hand_ratio"],
     )
-    return jsonify({"saved": True})
+
+    # Update Learn reference windows from real recorded takes when available
+    REFERENCES_DIR.mkdir(parents=True, exist_ok=True)
+    if LANDMARKS_DIR.exists():
+        for sign_dir in LANDMARKS_DIR.iterdir():
+            if not sign_dir.is_dir() or sign_dir.name == IDLE_LABEL:
+                continue
+            rec_files = sorted(sign_dir.glob("*_rec_*.npy"))
+            if rec_files:
+                arrs = [np.load(p) for p in rec_files]
+                mean_ref = np.mean(np.stack(arrs, axis=0), axis=0).astype(np.float32)
+                np.save(REFERENCES_DIR / f"{sign_dir.name}.npy", mean_ref)
+
+    bundle = train_and_select(
+        landmarks_dir=LANDMARKS_DIR,
+        bundle_dir=BUNDLE_DIR,
+        log_path=BASE_DIR / CFG["paths"]["training_log"],
+        feat_cfg=feat_cfg,
+        vocab_path=VOCAB_PATH,
+    )
+    report = bundle.metadata.get("signer_independent_report", {})
+    return {
+        "retrained": True,
+        "model_type": bundle.model_type,
+        "classes": len(bundle.classes),
+        "samples": bundle.metadata.get("samples", 0),
+        "accuracy": report.get("overall_accuracy"),
+    }
 
 
-@app.post("/api/sample")
-def api_sample():
-    """Store opt-in landmark-only sequence in quarantine (FR-FBK-03, FR-FBK-05)."""
-    payload = request.get_json(silent=True) or {}
-    if not payload.get("consent"):
-        return jsonify({"error": "Explicit opt-in consent required"}), 403
+# --- WebSocket live endpoints ---
+@app.websocket("/ws/translate")
+async def ws_translate(websocket: WebSocket) -> None:
+    await websocket.accept()
+    rec = CFG["recognition"]
+    feat_cfg = bundle.feature_config if bundle else FeatureConfig(window_size=rec["window_size"])
+    window_buf = SlidingWindowBuffer(feat_cfg)
+    settings = store.get_settings()
+    stability = StabilityFilter(
+        confidence_threshold=float(settings.get("confidence_threshold", rec["confidence_threshold"])),
+        stability_windows=int(rec["stability_windows"]),
+        cooldown_seconds=float(rec["cooldown_seconds"]),
+    )
+    vocab_labels = {s["id"]: s["label"] for s in _load_vocab()["signs"]}
 
-    label = str(payload.get("label", "")).strip()
-    signer_code = str(payload.get("signerCode", "ANON")).strip()
-    seq = payload.get("landmarks")
-    if not label or not seq:
-        return jsonify({"error": "Missing label or landmarks"}), 400
+    try:
+        while True:
+            payload = await websocket.receive_json()
+            if payload.get("type") == "reset":
+                window_buf.clear()
+                stability.reset()
+                await websocket.send_json({"type": "reset_ok"})
+                continue
 
-    qdir = BASE_DIR / CFG["paths"]["quarantine_dir"]
-    qdir.mkdir(parents=True, exist_ok=True)
-    sample_id = f"{label}_{signer_code}_{int(time.time() * 1000)}"
-    out_path = qdir / f"{sample_id}.npy"
-    np.save(out_path, np.asarray(seq, dtype=np.float32))
-    db.add_quarantined_sample(sample_id, label, signer_code, str(out_path))
-    return jsonify({"quarantined": True, "sample_id": sample_id})
+            if "confidence_threshold" in payload:
+                stability.configure(confidence_threshold=float(payload["confidence_threshold"]))
+
+            image_b64 = payload.get("image")
+            if not image_b64:
+                continue
+
+            t0 = time.perf_counter()
+            if landmarker is None:
+                await websocket.send_json({
+                    "status": "landmarker_missing",
+                    "label": "Setup required",
+                    "confidence": 0.0,
+                    "top3": [],
+                    "landmarks": [],
+                    "sentence": sentence_builder.to_dict(),
+                    "accepted": False,
+                    "latency_ms": 0.0,
+                })
+                continue
+
+            bgr = _decode_frame(image_b64)
+            if bgr is None:
+                continue
+
+            det = landmarker.detect_image(bgr, mirrored=bool(payload.get("mirrored", True)))
+            window_buf.push(det.left_hand, det.right_hand)
+
+            if not det.has_hands:
+                await websocket.send_json({
+                    "status": "no_hands",
+                    "label": "No hands detected",
+                    "confidence": 0.0,
+                    "top3": [],
+                    "landmarks": [],
+                    "sentence": sentence_builder.to_dict(),
+                    "accepted": False,
+                    "latency_ms": round((time.perf_counter() - t0) * 1000, 1),
+                })
+                continue
+
+            feat = window_buf.get_feature_vector()
+            if feat is None or bundle is None:
+                await websocket.send_json({
+                    "status": "buffering",
+                    "label": "Listening",
+                    "confidence": 0.0,
+                    "top3": [],
+                    "landmarks": det.to_overlay_landmarks(),
+                    "buffer_fill": len(window_buf),
+                    "sentence": sentence_builder.to_dict(),
+                    "accepted": False,
+                    "latency_ms": round((time.perf_counter() - t0) * 1000, 1),
+                })
+                continue
+
+            top_id, top_conf, top3_raw = bundle.predict_with_top_k(feat, k=3)
+            decision = stability.update(top_id, top_conf)
+            top3 = [
+                {"id": c["label"], "label": vocab_labels.get(c["label"], c["label"]), "confidence": c["confidence"]}
+                for c in top3_raw
+            ]
+
+            accepted_word = None
+            if decision.accepted:
+                accepted_word = vocab_labels.get(decision.label, decision.label)
+                sentence_builder.offer_prediction(accepted_word)
+
+            status = "idle" if decision.is_idle else ("not_sure" if decision.is_uncertain else "recognised")
+            display_label = (
+                "Listening"
+                if decision.is_idle
+                else ("Not sure" if decision.is_uncertain else vocab_labels.get(decision.label, decision.label))
+            )
+
+            await websocket.send_json({
+                "status": status,
+                "label": display_label,
+                "sign_id": decision.label if not (decision.is_idle or decision.is_uncertain) else None,
+                "confidence": round(decision.confidence, 4),
+                "streak": decision.streak,
+                "top3": top3,
+                "landmarks": det.to_overlay_landmarks(),
+                "sentence": sentence_builder.to_dict(),
+                "accepted": decision.accepted,
+                "accepted_word": accepted_word,
+                "latency_ms": round((time.perf_counter() - t0) * 1000, 1),
+            })
+    except WebSocketDisconnect:
+        return
 
 
-@app.route("/api/settings", methods=["GET", "POST"])
-def api_settings():
-    if request.method == "GET":
-        return jsonify(db.get_settings())
-    payload = request.get_json(silent=True) or {}
-    db.set_settings(payload)
-    return jsonify({"saved": True})
+@app.websocket("/ws/learn/{sign_id}")
+async def ws_learn(websocket: WebSocket, sign_id: str) -> None:
+    await websocket.accept()
+    rec = CFG["recognition"]
+    feat_cfg = bundle.feature_config if bundle else FeatureConfig(window_size=rec["window_size"])
+    window_buf = SlidingWindowBuffer(feat_cfg)
+
+    vocab_map = {s["id"]: s["label"] for s in _load_vocab()["signs"]}
+    sign_label = vocab_map.get(sign_id, sign_id)
+    ref_path = REFERENCES_DIR / f"{sign_id}.npy"
+    ref_win = np.load(ref_path) if ref_path.exists() else None
+
+    try:
+        while True:
+            payload = await websocket.receive_json()
+            if payload.get("type") == "reset":
+                window_buf.clear()
+                await websocket.send_json({"type": "reset_ok"})
+                continue
+
+            image_b64 = payload.get("image")
+            if not image_b64 or landmarker is None:
+                continue
+
+            bgr = _decode_frame(image_b64)
+            if bgr is None:
+                continue
+
+            det = landmarker.detect_image(bgr, mirrored=bool(payload.get("mirrored", True)))
+            window_buf.push(det.left_hand, det.right_hand)
+            seq = window_buf.get_window_sequence()
+
+            score_dict = None
+            if seq is not None:
+                model_conf = None
+                if bundle is not None:
+                    feat = window_buf.get_feature_vector()
+                    if feat is not None:
+                        _, _, top3 = bundle.predict_with_top_k(feat, k=25)
+                        for c in top3:
+                            if c["label"] == sign_id:
+                                model_conf = c["confidence"]
+                                break
+                score_dict = score_attempt(seq, ref_win, sign_id, sign_label, model_conf).to_dict()
+
+            await websocket.send_json({
+                "has_hands": det.has_hands,
+                "landmarks": det.to_overlay_landmarks(),
+                "frames_collected": len(window_buf),
+                "window_size": feat_cfg.window_size,
+                "score": score_dict,
+            })
+    except WebSocketDisconnect:
+        return
 
 
-@app.post("/api/data/export")
-def api_export():
-    return jsonify(db.export_all())
+@app.websocket("/ws/record")
+async def ws_record(websocket: WebSocket) -> None:
+    await websocket.accept()
+    try:
+        while True:
+            payload = await websocket.receive_json()
+            image_b64 = payload.get("image")
+            if not image_b64 or landmarker is None:
+                continue
+
+            bgr = _decode_frame(image_b64)
+            if bgr is None:
+                continue
+
+            det = landmarker.detect_image(bgr, mirrored=bool(payload.get("mirrored", True)))
+            await websocket.send_json({
+                "has_hands": det.has_hands,
+                "landmarks": det.to_overlay_landmarks(),
+                "frame_126": det.normalised_126.tolist(),
+            })
+    except WebSocketDisconnect:
+        return
 
 
-@app.delete("/api/data")
-def api_delete():
-    db.delete_user_data()
-    return jsonify({"deleted": True})
-
-
-if __name__ == "__main__":
-    host = CFG["server"]["host"]
-    port = int(CFG["server"]["port"])
-    logger.info("Starting SignBridge Flask server on %s:%s", host, port)
-    app.run(host=host, port=port, debug=False)
+static_dir = os.environ.get("SIGNBRIDGE_STATIC_DIR")
+if static_dir and Path(static_dir).exists():
+    app.mount("/", StaticFiles(directory=static_dir, html=True), name="static")

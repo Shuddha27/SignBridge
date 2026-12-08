@@ -1,0 +1,39 @@
+{
+  "brand": "SignBridge",
+  "tagline": "Hands speak. Everyone understands.",
+  "nav": {
+    "home": "Home",
+    "translate": "Translate",
+    "speech_to_sign": "Speech-to-Sign",
+    "learn": "Learn",
+    "history": "History",
+    "settings": "Settings"
+  },
+  "home": {
+    "greeting": "Namaste",
+    "subtitle": "Communicate clearly at hospitals, banks, college offices, and service counters.",
+    "translate_title": "Translate",
+    "translate_desc": "Sign into the camera, confirm your words, and speak aloud offline.",
+    "speech_title": "Speech-to-Sign",
+    "speech_desc": "Speak or type in English or Hindi to see ISL signs and fingerspelling.",
+    "learn_title": "Learn ISL",
+    "learn_desc": "Watch demos, practise on camera with a live score, and master 25 signs.",
+    "today_progress": "Today's Learn Progress",
+    "continue_learning": "Continue Learning",
+    "all_learned": "All 25 signs learned! Practise anytime to stay sharp."
+  },
+  "translate": {
+    "speak": "Speak",
+    "stop": "Stop",
+    "confirm": "Confirm",
+    "dismiss": "Dismiss",
+    "delete_last": "Delete last",
+    "undo": "Undo",
+    "clear": "Clear",
+    "partner_label": "Hearing partner reply",
+    "partner_placeholder": "Type a reply for the signer to read...",
+    "send_reply": "Show reply",
+    "save_session": "Save session",
+    "export_log": "Export .txt"
+  }
+}

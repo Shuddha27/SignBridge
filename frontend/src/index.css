@@ -1,0 +1,77 @@
+@import "tailwindcss";
+
+:root {
+  --sb-bg: #FAFAF7;
+  --sb-surface: #FFFFFF;
+  --sb-border: #E5E7EB;
+  --sb-primary: #4F46E5;
+  --sb-primary-soft: #EEF2FF;
+  --sb-accent: #F59E0B;
+  --sb-accent-soft: #FEF3C7;
+  --sb-success: #16A34A;
+  --sb-success-soft: #DCFCE7;
+  --sb-danger: #DC2626;
+  --sb-danger-soft: #FEE2E2;
+  --sb-text: #111827;
+  --sb-muted: #6B7280;
+}
+
+.dark {
+  --sb-bg: #0F1222;
+  --sb-surface: #1A1E33;
+  --sb-border: #2A2F4A;
+  --sb-primary: #818CF8;
+  --sb-primary-soft: rgba(129, 140, 248, 0.16);
+  --sb-accent: #FBBF24;
+  --sb-accent-soft: rgba(251, 191, 36, 0.16);
+  --sb-success: #4ADE80;
+  --sb-success-soft: rgba(74, 222, 128, 0.16);
+  --sb-danger: #F87171;
+  --sb-danger-soft: rgba(248, 113, 113, 0.16);
+  --sb-text: #F3F4F6;
+  --sb-muted: #9CA3AF;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html, body {
+  margin: 0;
+  padding: 0;
+  background-color: var(--sb-bg);
+  color: var(--sb-text);
+  font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  font-size: 16px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  overflow-x: hidden;
+}
+
+.sb-card {
+  background-color: var(--sb-surface);
+  border: 1px solid var(--sb-border);
+  border-radius: 16px;
+  box-shadow: 0 1px 3px rgba(15, 18, 34, 0.04), 0 8px 24px rgba(15, 18, 34, 0.04);
+}
+
+.sb-transition {
+  transition: all 200ms ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sb-transition,
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+:focus-visible {
+  outline: 2px solid var(--sb-primary);
+  outline-offset: 2px;
+}

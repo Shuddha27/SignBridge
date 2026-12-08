@@ -1,0 +1,46 @@
+{
+  "settings": {
+    "language": "en",
+    "voice_id": "",
+    "speech_rate": 175,
+    "input_mode": "confirm",
+    "confidence_threshold": 0.8,
+    "landmark_overlay": true,
+    "dark_mode": true,
+    "text_size": "normal",
+    "camera_id": ""
+  },
+  "history": [],
+  "learn": {
+    "xp": 20,
+    "streak": 2,
+    "last_active_date": "2026-12-09",
+    "daily_goal": 3,
+    "today_date": "2026-12-09",
+    "today_signs": [
+      "hello"
+    ],
+    "signs": {
+      "hello": {
+        "status": "practising",
+        "practice_passes": 2,
+        "quiz_passes": 0,
+        "best_score": 88,
+        "attempts": [
+          {
+            "kind": "practice",
+            "score": 88,
+            "passed": true,
+            "at": "2026-12-08T19:07:38.122325+00:00"
+          },
+          {
+            "kind": "practice",
+            "score": 88,
+            "passed": true,
+            "at": "2026-12-08T10:03:47.540831+00:00"
+          }
+        ]
+      }
+    }
+  }
+}
