@@ -15,10 +15,10 @@ SignBridge lets a Deaf signer communicate essential ISL words at an Indian hospi
 ---
 
 ## Current Model (`v0.2.0` — Real INCLUDE Data)
-- **Model:** `random_forest` (`include_velocity=False`, 118 real windows)
-- **Signer/Recording-Independent Overall Accuracy:** **96.67%** (`Idle`: 100.00%, `hello`: 85.71%, `thank_you`: 100.00% — see [training_log.md](backend/data/training_log.md))
-- **Trained Signs (2/25):** `hello`, `thank_you`
-- **Not Trained Yet (23/25):** `goodbye`, `please`, `sorry`, `yes`, `no`, `help`, `emergency`, `i`, `you`, `need`, `where`, `what`, `water`, `food`, `medicine`, `washroom`, `home`, `doctor`, `hospital`, `pain`, `sick`, `friend`, `family`
+- **Model:** `random_forest` (`include_velocity=False`, 393 real windows)
+- **Signer/Recording-Independent Overall Accuracy:** **96.00%** (`Idle`: 100.00%, `hello`: 100.00%, `thank_you`: 100.00%, `hospital`: 100.00%, `medicine`: 100.00%, `i`: 83.33%, `you`: 66.67%, `doctor`: 50.00% — see [training_log.md](backend/data/training_log.md))
+- **Trained Signs (7/25):** `doctor`, `hello`, `hospital`, `i`, `medicine`, `thank_you`, `you`
+- **Not Trained Yet (18/25):** `goodbye`, `please`, `sorry`, `yes`, `no`, `help`, `emergency`, `need`, `where`, `what`, `water`, `food`, `washroom`, `home`, `pain`, `sick`, `friend`, `family`
 
 ## INCLUDE Dataset Coverage (Verified Against Zenodo `4010759`)
 

@@ -85,3 +85,27 @@ Many beginners think "OpenCV + my dataset" is one single thing. Actually, there 
   - Enabled MediaPipe `VIDEO` mode per WebSocket session (with `IMAGE` fallback), added `no_hands > 2s` lighting/distance hint, live diagnostics line (`Hand · FPS · latency ms · buffer x/30`), and fixed `landmarker_missing` status.
   - Verified `/ws/translate` on real INCLUDE clips: `Hello` (`avg_lat=91.0ms`, `max_conf=0.98`, `9.6 FPS`) and `Thank You` (`avg_lat=89.6ms`, `max_conf=0.99`, `9.6 FPS`).
 - **UI Polish:** Added Home live stats from `/api/health`, `Trained` / `Not trained yet` badges in Learn (disabling Practice/Camera Quiz on untrained signs), fixed `logo.jpg` usage, and removed dead assets + unused `react-router-dom`.
+
+### 2026-12-09 — How to Increase SignBridge Accuracy
+Right now `v0.2.0` has **96.67%** test accuracy on `hello`, `thank_you`, and `Idle` (118 real windows), while 23/25 signs are not trained yet. To make accuracy higher and cover more signs in real life:
+
+1. **Cover more signs with real data (biggest impact):**
+   - Finish downloading the other **8 signs present in INCLUDE** (`i`, `you`, `medicine`, `doctor`, `hospital`, `sick`, `friend`, `family`) into `backend/data/include_cache/` and re-run `python backend/tools/collect.py` + `python backend/tools/train.py`.
+   - For the **15 signs not in INCLUDE** (`yes`, `no`, `help`, `water`, `food`, `pain`, `need`, etc.), use **Learn → Record Mode** to record **5–10 takes per sign** across **2–3 different people and lighting conditions**, then click **Retrain Model Now**.
+2. **Collect "hard negative" `Idle` samples:**
+   - Record resting hands, scratching your face, and hand transitions between signs as `Idle` so `hello` (currently 85.71% due to 1 `hello -> Idle` confusion) and other signs don't get confused with rest poses.
+3. **Use velocity features for dynamic signs:**
+   - `backend/tools/train.py` already tests `include_velocity=False` vs `True` on `GroupShuffleSplit`. Once you add signs with similar handshapes but different motion (like `water` vs `food`, or `yes` vs `no`), velocity features help separate them.
+4. **Add face/body location (Phase 2 Pose Landmarker):**
+   - Currently `features.py` normalises each hand relative to its own wrist, which hides *where* the hand is (forehead vs chin vs chest). Adding MediaPipe Pose landmarks (shoulders/face anchor) separates location-dependent signs like `hello` (forehead) vs `thank_you` (chin) vs `i` (chest).
+5. **Try a sequence neural net (GRU / 1D-CNN) only after 40+ clips per sign:**
+   - On small datasets (< 25 clips/sign), `RandomForest` and `SVM` outperform deep networks. Once you have 40+ clips/sign across multiple signers, benchmark a 1D-CNN/GRU on the same `GroupShuffleSplit` and ship it only if it beats the baseline.
+6. **Better camera & lighting setup:**
+   - Face a light source (not a window behind you), keep your full hand + wrist 40–70 cm from the camera, and tune **Hand Detection Sensitivity** (`30%–40%`) in **Settings** if lighting is dim.
+
+### 2026-12-09 (v0.2.0-7signs) — Expanded Real INCLUDE Training (7 Signs + Idle, <20 min)
+- Downloaded 87 additional real INCLUDE clips within a 12-minute cap (`Thank you`, `I`, `You`, `Doctor`, `Medicine`, `Hospital`), bringing the real dataset to **129 sign clips + 264 real `Idle` windows = 393 samples**.
+- Retrained `models/bundles/v0.2.0/` (`random_forest`, `include_velocity=False`) with `GroupShuffleSplit(test_size=0.25, random_state=42)`:
+  - **Signer/Recording-Independent Overall Accuracy:** **96.00%** across 8 classes.
+  - **Trained Signs (7/25):** `doctor` (`50.00%`), `hello` (`100.00%`), `hospital` (`100.00%`), `i` (`83.33%`), `medicine` (`100.00%`), `thank_you` (`100.00%`), `you` (`66.67%`), plus `Idle` (`100.00%`).
+  - **Top Confusions:** `doctor -> Idle` (2x), `i <-> you` (1x each, both are index-finger pointing signs; Pose Landmarker in Phase 2 will separate body-directed `I` vs outward `You`).
