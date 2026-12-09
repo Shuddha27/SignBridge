@@ -119,6 +119,7 @@ def collect_from_include_dir(
     out_dir: Path,
     vocab_path: Path,
     task_path: Path,
+    force: bool = False,
 ) -> dict[str, dict]:
     label_map = load_vocabulary_label_map(vocab_path)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -126,7 +127,8 @@ def collect_from_include_dir(
     idle_dir.mkdir(parents=True, exist_ok=True)
 
     stats: dict[str, dict] = defaultdict(lambda: {"found": 0, "kept": 0, "skipped": 0, "reasons": defaultdict(int)})
-    idle_count = 0
+    existing_idle = sorted(idle_dir.glob("*.npy"))
+    idle_count = len(existing_idle)
 
     video_files = sorted(
         p for p in include_dir.rglob("*") if p.is_file() and p.suffix.lower() in VIDEO_EXTS
@@ -137,14 +139,20 @@ def collect_from_include_dir(
             continue
         sign_id = label_map[word_key]
         stats[sign_id]["found"] += 1
+        grp = recording_group_id(vpath.stem)
+
+        sign_out = out_dir / sign_id
+        sign_out.mkdir(parents=True, exist_ok=True)
+        dest_npy = sign_out / f"{grp}__{vpath.stem}.npy"
+        if dest_npy.exists() and not force:
+            stats[sign_id]["kept"] += 1
+            continue
 
         landmarker = HandLandmarkerWrapper(task_path, running_mode="VIDEO")
         try:
             win, idle_wins, reason = extract_clip_and_idle(vpath, landmarker)
         finally:
             landmarker.close()
-
-        grp = recording_group_id(vpath.stem)
 
         for iw in idle_wins:
             if iw.shape == (DEFAULT_WINDOW_SIZE, FRAME_COORD_DIM):
@@ -156,9 +164,7 @@ def collect_from_include_dir(
             stats[sign_id]["reasons"][reason] += 1
             continue
 
-        sign_out = out_dir / sign_id
-        sign_out.mkdir(parents=True, exist_ok=True)
-        np.save(sign_out / f"{grp}__{vpath.stem}.npy", win)
+        np.save(dest_npy, win)
         stats[sign_id]["kept"] += 1
 
     stats["Idle"] = {"found": idle_count, "kept": idle_count, "skipped": 0, "reasons": {}}
@@ -169,6 +175,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Extract (30, 126) landmarks from INCLUDE videos.")
     parser.add_argument("--include-dir", type=Path, default=BACKEND_DIR / "data" / "include_cache")
     parser.add_argument("--out-dir", type=Path, default=BACKEND_DIR / "data" / "landmarks")
+    parser.add_argument("--force", action="store_true", help="Re-extract even if .npy already exists")
     args = parser.parse_args()
 
     stats = collect_from_include_dir(
@@ -176,6 +183,7 @@ def main() -> None:
         out_dir=args.out_dir,
         vocab_path=BACKEND_DIR / "data" / "vocabulary.json",
         task_path=BACKEND_DIR / "models" / "hand_landmarker.task",
+        force=args.force,
     )
     print(json.dumps(stats, indent=2))
 

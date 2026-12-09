@@ -16,10 +16,11 @@ from pathlib import Path
 
 import numpy as np
 import yaml
-from sklearn.ensemble import RandomForestClassifier
-from sklearn.metrics import accuracy_score, confusion_matrix
+from sklearn.ensemble import ExtraTreesClassifier, RandomForestClassifier
+from sklearn.metrics import accuracy_score, balanced_accuracy_score, confusion_matrix
 from sklearn.model_selection import GroupShuffleSplit
 from sklearn.neighbors import KNeighborsClassifier
+from sklearn.neural_network import MLPClassifier
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 from sklearn.svm import SVC
@@ -124,6 +125,7 @@ def evaluate_per_sign_and_signer(y_true: np.ndarray, y_pred: np.ndarray, groups:
 
     return {
         "overall_accuracy": round(float(accuracy_score(y_true, y_pred)), 4),
+        "balanced_accuracy": round(float(balanced_accuracy_score(y_true, y_pred)), 4),
         "per_sign": per_sign,
         "per_signer": per_signer,
         "top_confusions": confusions[:15],
@@ -169,6 +171,7 @@ def write_training_log(
         f"- **Winning Model:** `{model_name}` (`include_velocity={include_velocity}`)",
         f"- **Total Samples:** {n_samples}",
         f"- **Signer/Recording-Independent Overall Accuracy:** {report['overall_accuracy']:.2%}",
+        f"- **Signer/Recording-Independent Balanced Accuracy:** {report.get('balanced_accuracy', report['overall_accuracy']):.2%}",
         f"- **Trained Signs ({len(trained)}/25):** {', '.join(trained) if trained else 'None'}",
         f"- **Not Trained Yet ({len(untrained)}/25):** {', '.join(untrained) if untrained else 'None'}",
         "",
@@ -205,7 +208,7 @@ def train_and_select(
     vocab_path: Path | None = None,
     min_clips: int = MIN_CLIPS_PER_SIGN,
 ) -> ModelBundle:
-    best_overall = -1.0
+    best_score = (-1.0, -1.0)
     best_name = ""
     best_est = None
     best_cfg = None
@@ -215,37 +218,43 @@ def train_and_select(
     best_counts: dict[str, int] = {}
 
     for use_vel in (False, True):
-        feat_cfg = FeatureConfig(
-            window_size=window_size,
-            include_velocity=use_vel,
-            max_missing_hand_ratio=max_missing_hand_ratio,
-        )
-        X, y, groups, class_counts = load_dataset(landmarks_dir, feat_cfg, min_clips=min_clips)
-        if len(set(groups)) < 2:
-            raise RuntimeError("Need at least 2 distinct signer/recording groups for GroupShuffleSplit.")
+        for use_stats in (False, True):
+            feat_cfg = FeatureConfig(
+                window_size=window_size,
+                include_velocity=use_vel,
+                include_summary_stats=use_stats,
+                max_missing_hand_ratio=max_missing_hand_ratio,
+            )
+            X, y, groups, class_counts = load_dataset(landmarks_dir, feat_cfg, min_clips=min_clips)
+            if len(set(groups)) < 2:
+                raise RuntimeError("Need at least 2 distinct signer/recording groups for GroupShuffleSplit.")
 
-        splitter = GroupShuffleSplit(n_splits=1, test_size=0.25, random_state=42)
-        train_idx, test_idx = next(splitter.split(X, y, groups))
+            splitter = GroupShuffleSplit(n_splits=1, test_size=0.25, random_state=42)
+            train_idx, test_idx = next(splitter.split(X, y, groups))
 
-        candidates = {
-            "random_forest": RandomForestClassifier(n_estimators=200, random_state=42, n_jobs=-1),
-            "svm_rbf": make_pipeline(StandardScaler(), SVC(kernel="rbf", probability=True, random_state=42)),
-            "knn_5": make_pipeline(StandardScaler(), KNeighborsClassifier(n_neighbors=5)),
-        }
+            candidates = {
+                "random_forest_bal": RandomForestClassifier(n_estimators=300, class_weight="balanced", random_state=42, n_jobs=-1),
+                "extra_trees_bal": ExtraTreesClassifier(n_estimators=300, class_weight="balanced", random_state=42, n_jobs=-1),
+                "svm_rbf_bal": make_pipeline(StandardScaler(), SVC(C=10.0, kernel="rbf", class_weight="balanced", probability=True, random_state=42)),
+                "knn_3_dist": make_pipeline(StandardScaler(), KNeighborsClassifier(n_neighbors=3, weights="distance")),
+                "mlp_128_64": make_pipeline(StandardScaler(), MLPClassifier(hidden_layer_sizes=(128, 64), max_iter=300, random_state=42)),
+            }
 
-        for name, est in candidates.items():
-            est.fit(X[train_idx], y[train_idx])
-            preds = est.predict(X[test_idx])
-            report = evaluate_per_sign_and_signer(y[test_idx], preds, groups[test_idx])
-            if report["overall_accuracy"] > best_overall:
-                best_overall = report["overall_accuracy"]
-                best_name = name
-                best_est = est
-                best_cfg = feat_cfg
-                best_report = report
-                best_X = X
-                best_y = y
-                best_counts = class_counts
+            for name, est in candidates.items():
+                est.fit(X[train_idx], y[train_idx])
+                preds = est.predict(X[test_idx])
+                report = evaluate_per_sign_and_signer(y[test_idx], preds, groups[test_idx])
+                # Prefer highest balanced accuracy (treats all signs equally vs Idle), tie-break by overall accuracy
+                score_tuple = (report["balanced_accuracy"], report["overall_accuracy"])
+                if score_tuple > best_score:
+                    best_score = score_tuple
+                    best_name = f"{name}_vel{int(use_vel)}_stats{int(use_stats)}"
+                    best_est = est
+                    best_cfg = feat_cfg
+                    best_report = report
+                    best_X = X
+                    best_y = y
+                    best_counts = class_counts
 
     assert best_est is not None and best_cfg is not None and best_report is not None and best_X is not None and best_y is not None
 

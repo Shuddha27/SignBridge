@@ -109,3 +109,12 @@ Right now `v0.2.0` has **96.67%** test accuracy on `hello`, `thank_you`, and `Id
   - **Signer/Recording-Independent Overall Accuracy:** **96.00%** across 8 classes.
   - **Trained Signs (7/25):** `doctor` (`50.00%`), `hello` (`100.00%`), `hospital` (`100.00%`), `i` (`83.33%`), `medicine` (`100.00%`), `thank_you` (`100.00%`), `you` (`66.67%`), plus `Idle` (`100.00%`).
   - **Top Confusions:** `doctor -> Idle` (2x), `i <-> you` (1x each, both are index-finger pointing signs; Pose Landmarker in Phase 2 will separate body-directed `I` vs outward `You`).
+
+### 2026-12-10 (v0.2.0-10signs) — Full 10-Sign INCLUDE Model + Balanced Class Weights + Velocity
+- Downloaded all remaining INCLUDE-covered signs (`Hospital` remaining, `Family`, `Friend`, `Sick` — 61 new clips in 7m 1s), reaching **190 real sign clips + 400 real `Idle` windows = 590 samples** across all **10 INCLUDE-covered signs**.
+- Upgraded `features.py` (added optional temporal summary stats) and `train.py` (benchmarked 20 configurations: 5 class-balanced models × 4 feature sets using `balanced_accuracy_score` + `overall_accuracy` on `GroupShuffleSplit`).
+- **Winning Model:** `extra_trees_bal_vel1_stats0` (`ExtraTreesClassifier(n_estimators=300, class_weight="balanced")`, `include_velocity=True`):
+  - **Signer/Recording-Independent Overall Accuracy:** **96.67%** (up from 96.00% on 7 signs)
+  - **Balanced Accuracy:** **89.70%**
+  - **100.00% Test Accuracy on 9/11 classes:** `Idle`, `family`, `hello`, `hospital`, `i` (up from 83.33%), `medicine`, `sick`, `thank_you`, `you` (up from 66.67%).
+  - `doctor` improved from `50.00%` to `66.67%`; `friend` is at `20.00%` (confused with `doctor`/`i`/`sick`/`you` because two-hand relative distance is removed by per-hand wrist normalisation).

@@ -24,9 +24,10 @@ FLATTENED_BASE_DIM = DEFAULT_WINDOW_SIZE * FRAME_COORD_DIM  # 3,780
 class FeatureConfig:
     """Versioned feature configuration saved inside every model bundle."""
 
-    version: str = "2.0.0"
+    version: str = "2.1.0"
     window_size: int = DEFAULT_WINDOW_SIZE
     include_velocity: bool = False
+    include_summary_stats: bool = False
     max_missing_hand_ratio: float = 0.30
 
     def to_dict(self) -> dict:
@@ -126,13 +127,21 @@ def interpolate_missing_frames(
 def build_window_features(sequence: np.ndarray, config: FeatureConfig) -> np.ndarray:
     """Convert a (T, 126) sequence into a flat feature vector for scikit-learn.
 
-    Default (include_velocity=False): 30 * 126 = 3,780 features.
-    With include_velocity=True: 30 * 126 * 2 = 7,560 features.
+    Default (include_velocity=False, include_summary_stats=False): 30 * 126 = 3,780 features.
+    Optional velocity and temporal summary stats (mean, std, min, max, end-start)
+    improve shift-invariance for dynamic signs while keeping one shared path.
     """
     seq = resample_sequence(sequence, config.window_size)
     parts = [seq.reshape(-1)]
     if config.include_velocity:
         parts.append(compute_velocity(seq).reshape(-1))
+    if getattr(config, "include_summary_stats", False):
+        mean = np.mean(seq, axis=0)
+        std = np.std(seq, axis=0)
+        mn = np.min(seq, axis=0)
+        mx = np.max(seq, axis=0)
+        delta = seq[-1] - seq[0]
+        parts.extend([mean, std, mn, mx, delta])
     return np.concatenate(parts, axis=0).astype(np.float32)
 
 

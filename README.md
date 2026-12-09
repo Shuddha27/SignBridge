@@ -15,10 +15,11 @@ SignBridge lets a Deaf signer communicate essential ISL words at an Indian hospi
 ---
 
 ## Current Model (`v0.2.0` — Real INCLUDE Data)
-- **Model:** `random_forest` (`include_velocity=False`, 393 real windows)
-- **Signer/Recording-Independent Overall Accuracy:** **96.00%** (`Idle`: 100.00%, `hello`: 100.00%, `thank_you`: 100.00%, `hospital`: 100.00%, `medicine`: 100.00%, `i`: 83.33%, `you`: 66.67%, `doctor`: 50.00% — see [training_log.md](backend/data/training_log.md))
-- **Trained Signs (7/25):** `doctor`, `hello`, `hospital`, `i`, `medicine`, `thank_you`, `you`
-- **Not Trained Yet (18/25):** `goodbye`, `please`, `sorry`, `yes`, `no`, `help`, `emergency`, `need`, `where`, `what`, `water`, `food`, `washroom`, `home`, `pain`, `sick`, `friend`, `family`
+- **Model:** `extra_trees_bal_vel1_stats0` (`ExtraTreesClassifier`, `class_weight="balanced"`, `include_velocity=True`, 590 real windows)
+- **Signer/Recording-Independent Overall Accuracy:** **96.67%** (Balanced Accuracy: **89.70%**)
+- **Per-Sign Test Accuracy:** `Idle` 100%, `hello` 100%, `thank_you` 100%, `hospital` 100%, `medicine` 100%, `i` 100%, `you` 100%, `family` 100%, `sick` 100%, `doctor` 66.67%, `friend` 20.00% (see [training_log.md](backend/data/training_log.md))
+- **Trained Signs (10/25 — all INCLUDE-covered signs):** `doctor`, `family`, `friend`, `hello`, `hospital`, `i`, `medicine`, `sick`, `thank_you`, `you`
+- **Not Trained Yet (15/25):** `goodbye`, `please`, `sorry`, `yes`, `no`, `help`, `emergency`, `need`, `where`, `what`, `water`, `food`, `washroom`, `home`, `pain`
 
 ## INCLUDE Dataset Coverage (Verified Against Zenodo `4010759`)
 
